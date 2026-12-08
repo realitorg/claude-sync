@@ -17,6 +17,14 @@
 
 ---
 
+## realitorg fork
+
+Published as `@realitorg/claude-sync` on GitHub Packages, one package per platform plus the launcher, built from this fork.
+
+- Install: `@realitorg:registry=https://npm.pkg.github.com` and `//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}` in `~/.npmrc`, then `GITHUB_TOKEN=$(gh auth token) npm i -g @realitorg/claude-sync`
+- Publish: set `version` in `package.json`, then `GITHUB_TOKEN=$(gh auth token) node scripts/publish-npm.mjs` (needs Go)
+- Never `claude-sync update`: it installs the upstream binary
+
 ## Features
 
 - **Cross-device sync**: Continue Claude Code conversations on any laptop

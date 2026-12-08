@@ -1,15 +1,22 @@
 {
-  "name": "@tawandotorg/claude-sync-darwin-x64",
-  "version": "0.4.0",
+  "name": "@realitorg/claude-sync-darwin-x64",
+  "version": "1.17.2",
   "description": "claude-sync binary for macOS x64",
-  "os": ["darwin"],
-  "cpu": ["x64"],
+  "os": [
+    "darwin"
+  ],
+  "cpu": [
+    "x64"
+  ],
   "bin": {
     "claude-sync": "claude-sync"
   },
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/tawanorg/claude-sync.git"
+    "url": "git+https://github.com/realitorg/external-claude-sync.git"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
   }
 }

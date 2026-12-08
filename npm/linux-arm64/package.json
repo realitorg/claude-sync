@@ -1,15 +1,22 @@
 {
-  "name": "@tawandotorg/claude-sync-linux-arm64",
-  "version": "0.4.0",
+  "name": "@realitorg/claude-sync-linux-arm64",
+  "version": "1.17.2",
   "description": "claude-sync binary for Linux ARM64",
-  "os": ["linux"],
-  "cpu": ["arm64"],
+  "os": [
+    "linux"
+  ],
+  "cpu": [
+    "arm64"
+  ],
   "bin": {
     "claude-sync": "claude-sync"
   },
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/tawanorg/claude-sync.git"
+    "url": "git+https://github.com/realitorg/external-claude-sync.git"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
   }
 }

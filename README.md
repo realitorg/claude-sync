@@ -9,10 +9,10 @@ One package carrying the binaries for macOS, Linux and Windows (x64 and arm64). 
 ## Install
 
 ```bash
-npm i -g @realitorg/claude-sync
+pnpm add -g @realitorg/claude-sync   # or: npm i -g @realitorg/claude-sync
 ```
 
-Update with the same command. Do not run `claude-sync update`: it replaces the binary with the upstream release.
+`claude-sync update` tells whether a newer version is on npm; update with the same install command.
 
 ## First device
 
@@ -34,11 +34,23 @@ claude-sync pull
 
 Pull before the first push: a push also deletes remotely what is missing locally.
 
+## Automatic sync
+
+Off by default. When on, Claude Code pulls on session start and pushes after each response, through two hooks in `~/.claude/settings.json`:
+
+```bash
+claude-sync auto enable
+claude-sync auto disable
+claude-sync auto status
+```
+
+Push and pull take a lock, so parallel sessions never sync at the same time. Enable it on a device only after a first manual pull.
+
 ## Daily use
 
 ```bash
-claude-sync pull     # start of a session
-claude-sync push     # end of a session
+claude-sync pull     # start of a session (automatic with auto sync)
+claude-sync push     # end of a session (automatic with auto sync)
 claude-sync status   # pending local changes
 claude-sync diff     # local versus remote
 claude-sync conflicts

@@ -18,7 +18,8 @@ Display available commands and their options.
 | `/sync-diff` | Show differences between local and remote |
 | `/sync-conflicts` | List and resolve sync conflicts |
 | `/sync-reset` | Reset configuration (forgot passphrase) |
-| `/sync-update` | Update claude-sync CLI |
+| `/sync-update` | Check npm for a newer claude-sync |
+| `/sync-auto` | Turn automatic pull and push on or off |
 | `/sync-help` | Show this help |
 
 ## Init Options
@@ -80,8 +81,8 @@ Use `--passphrase` if you entered the wrong passphrase on a new device.
 2. `/sync-pull` - download sessions
 
 **Daily use:**
-- Push happens automatically on session end
-- Use `/sync-pull` when starting on a different device
+- `/sync-pull` when starting, `/sync-push` when done
+- Or `/sync-auto enable` to do both automatically
 
 **Wrong passphrase?**
 - Run `/sync-init --passphrase` to re-enter
@@ -91,5 +92,5 @@ Use `--passphrase` if you entered the wrong passphrase on a new device.
 
 ## More Info
 
-- CLI docs: https://github.com/tawanorg/claude-sync
-- Report issues: https://github.com/tawanorg/claude-sync/issues
+- CLI docs: https://github.com/realitorg/claude-sync
+- Report issues: https://github.com/realitorg/claude-sync/issues

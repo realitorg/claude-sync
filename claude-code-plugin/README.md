@@ -6,7 +6,7 @@ Sync your Claude Code sessions across devices with encrypted cloud storage.
 
 - **Cross-device sync**: Continue Claude Code conversations on any laptop
 - **Interactive setup**: Natural conversation-based configuration via `/sync-init`
-- **Auto-sync**: Automatically pushes changes on session end or after 5 minutes idle
+- **Auto-sync**: optional pull on session start and push after each response (`/sync-auto`)
 - **End-to-end encryption**: All files encrypted with age before upload
 - **Multi-provider**: Supports Cloudflare R2, AWS S3, and Google Cloud Storage
 
@@ -16,7 +16,7 @@ Sync your Claude Code sessions across devices with encrypted cloud storage.
 
 1. Install claude-sync CLI:
    ```bash
-   npm install -g @tawandotorg/claude-sync
+   npm install -g @realitorg/claude-sync
    ```
 
 2. Install Python dependency for key generation:
@@ -30,7 +30,7 @@ Sync your Claude Code sessions across devices with encrypted cloud storage.
 
 In a Claude Code session, run:
 ```
-/plugin marketplace add tawanorg/claude-sync
+/plugin marketplace add realitorg/claude-sync
 /plugin install claude-sync
 ```
 
@@ -64,7 +64,8 @@ Claude will walk you through:
 | `/sync-diff` | Show differences between local and remote |
 | `/sync-conflicts` | List and resolve sync conflicts |
 | `/sync-reset` | Reset configuration (forgot passphrase) |
-| `/sync-update` | Update claude-sync CLI |
+| `/sync-update` | Check npm for a newer claude-sync |
+| `/sync-auto` | Turn automatic pull and push on or off |
 | `/sync-help` | Show all commands and options |
 
 ### Command Options
@@ -100,24 +101,26 @@ Claude will walk you through:
 
 #### `/sync-update`
 ```
-/sync-update            # Update to latest version
-/sync-update --check    # Only check for updates
+/sync-update            # Check npm for a newer version
 ```
 
 ### Auto-Sync
 
-The plugin automatically:
-- Checks configuration status on session start
-- Pushes changes when the session ends
-- Pushes changes after 5 minutes of idle time (debounced)
+The plugin checks the configuration status on session start. Automatic pull and push are a setting of the CLI, off by default:
+
+```
+/sync-auto enable    # pull on session start, push after each response
+/sync-auto disable
+/sync-auto status
+```
 
 ## Setting Up a Second Device
 
-1. Install the CLI: `npm install -g @tawandotorg/claude-sync`
+1. Install the CLI: `npm install -g @realitorg/claude-sync`
 2. Install argon2: `pip3 install argon2-cffi`
 3. Install the plugin:
    ```
-   /plugin marketplace add tawanorg/claude-sync
+   /plugin marketplace add realitorg/claude-sync
    /plugin install claude-sync
    ```
 4. Run `/sync-init`
@@ -153,7 +156,7 @@ The passphrase generates the same encryption key on any device, so there's no ne
 
 Install the CLI:
 ```bash
-npm install -g @tawandotorg/claude-sync
+npm install -g @realitorg/claude-sync
 ```
 
 ### "argon2-cffi package required"

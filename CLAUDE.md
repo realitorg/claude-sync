@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repository Purpose
 
-`claude-sync` is a Go CLI that syncs `~/.claude/` (Claude Code state: sessions, agents, skills, plugins, settings, history, global `CLAUDE.md`) across devices via encrypted cloud storage (Cloudflare R2 / AWS S3 / GCS). Files are gzip-compressed, then age-encrypted before upload. The canonical binary is distributed as pre-compiled platform-specific npm packages; a tiny Node wrapper at `bin/claude-sync.js` dispatches to the right binary.
+`claude-sync` is a Go CLI that syncs `~/.claude/` (Claude Code state: sessions, agents, skills, plugins, settings, history, global `CLAUDE.md`) across devices via encrypted cloud storage (Cloudflare R2 / AWS S3 / GCS). Files are gzip-compressed, then age-encrypted before upload. The binaries ship in one npm package; a tiny Node wrapper at `bin/claude-sync.js` dispatches to the right binary.
 
 ## Common Commands
 
@@ -64,9 +64,10 @@ Layered, with a pluggable storage abstraction:
 
 ## Distribution & release
 
-- Pre-built binaries ship as 6 platform-specific npm packages under `npm/<platform>/` (`darwin-arm64`, `darwin-x64`, `linux-arm64`, `linux-x64`, `win32-arm64`, `win32-x64`). `package.json` lists them as `optionalDependencies`; npm installs only the one matching the host. `bin/claude-sync.js` resolves and execs the right binary.
-- Releases are automated via **semantic-release** (`.releaserc.json`) on pushes to `main`. The `prepareCmd` runs `VERSION=${nextRelease.version} make build-all`, then uploads the 4 Unix binaries to GitHub Releases. `install.js` / `claude-sync update` both download from the GitHub Releases API.
-- Version bumps come from Conventional Commits (`feat:` → minor, `fix:` → patch, `feat!:`/`BREAKING CHANGE` → major). Don't hand-edit `CHANGELOG.md` or the version in `package.json` — semantic-release owns both.
+- Published to npmjs as the single package `@realitorg/claude-sync`, carrying the six binaries under `bin/<platform>/` (`darwin-arm64`, `darwin-x64`, `linux-arm64`, `linux-x64`, `win32-arm64`, `win32-x64`). `bin/claude-sync.js` execs the one matching the host.
+- `scripts/publish-npm.mjs` cross-compiles the binaries and runs `npm publish` (`--pack` builds the tarball only). The `publish` workflow runs it on `v*` tags or by hand, through npm trusted publishing.
+- Version bump: edit `version` in `package.json` by hand, then tag `v<version>`.
+- `claude-sync update` and `install.js` still point to upstream GitHub Releases: never use them here.
 
 ## CI & pre-commit
 

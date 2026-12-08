@@ -1,11 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { rmSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const pack = process.argv.includes("--pack");
-const version = JSON.parse(execFileSync("npm", ["pkg", "get", "version"], { cwd: root, encoding: "utf8", shell: process.platform === "win32" }));
+const version = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version;
 const platforms = {
   "darwin-arm64": ["darwin", "arm64"],
   "darwin-x64": ["darwin", "amd64"],

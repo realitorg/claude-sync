@@ -26,12 +26,12 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/realitorg/external-claude-sync.git"
+    "url": "git+https://github.com/realitorg/claude-sync.git"
   },
   "bugs": {
-    "url": "https://github.com/realitorg/external-claude-sync/issues"
+    "url": "https://github.com/realitorg/claude-sync/issues"
   },
-  "homepage": "https://github.com/realitorg/external-claude-sync#readme",
+  "homepage": "https://github.com/realitorg/claude-sync#readme",
   "engines": {
     "node": ">=14"
   },

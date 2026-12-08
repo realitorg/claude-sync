@@ -19,10 +19,10 @@
 
 ## realitorg fork
 
-Published as `@realitorg/claude-sync` on GitHub Packages, one package per platform plus the launcher, built from this fork.
+Published as `@realitorg/claude-sync` on npmjs, one package per platform plus the launcher, built from this fork.
 
-- Install: `@realitorg:registry=https://npm.pkg.github.com` and `//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}` in `~/.npmrc`, then `GITHUB_TOKEN=$(gh auth token) npm i -g @realitorg/claude-sync`
-- Publish: set `version` in `package.json`, then `GITHUB_TOKEN=$(gh auth token) node scripts/publish-npm.mjs` (needs Go)
+- Install: `npm i -g @realitorg/claude-sync`
+- Publish: set `version` in `package.json`, commit, then `git tag v<version> && git push origin main --tags`: `.github/workflows/publish.yml` publishes through npm trusted publishing. First publish of a new package: `npm login` then `node scripts/publish-npm.mjs` by hand
 - Never `claude-sync update`: it installs the upstream binary
 
 ## Features

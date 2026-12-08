@@ -17,6 +17,6 @@
     "url": "git+https://github.com/realitorg/external-claude-sync.git"
   },
   "publishConfig": {
-    "registry": "https://npm.pkg.github.com"
+    "access": "public"
   }
 }

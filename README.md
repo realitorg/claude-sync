@@ -1,8 +1,10 @@
 # claude-sync
 
+![claude-sync](assets/banner.svg)
+
 Sync Claude Code sessions, memory and settings across devices, encrypted with [age](https://github.com/FiloSottile/age) before they leave the machine. Storage: Cloudflare R2, AWS S3, Google Cloud Storage, any S3-compatible service, or WebDAV.
 
-Fork of [tawanorg/claude-sync](https://github.com/tawanorg/claude-sync) (MIT), published as [`@realitorg/claude-sync`](https://www.npmjs.com/package/@realitorg/claude-sync): one package carrying the binaries for macOS, Linux and Windows (x64 and arm64), built from this repository by GitHub Actions.
+One package carrying the binaries for macOS, Linux and Windows (x64 and arm64). Based on [tawanorg/claude-sync](https://github.com/tawanorg/claude-sync).
 
 ## Install
 

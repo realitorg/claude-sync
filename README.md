@@ -46,6 +46,44 @@ claude-sync auto status
 
 Push and pull take a lock, so parallel sessions never sync at the same time. Enable it on a device only after a first manual pull.
 
+## Platform notes
+
+The hooks of automatic sync run `claude-sync` with the environment Claude Code was started from: the global bin folder of the package manager must be on the `PATH` of that environment, not only of an interactive shell. Check with `claude-sync auto status` from a new terminal, then restart Claude Code.
+
+### macOS
+
+```bash
+pnpm setup                            # adds PNPM_HOME (~/Library/pnpm) to ~/.zshrc
+pnpm add -g @realitorg/claude-sync
+```
+
+`path_map` example: `"~/workspace": WORKSPACE`.
+
+### Linux
+
+```bash
+pnpm setup                            # adds PNPM_HOME (~/.local/share/pnpm) to ~/.bashrc or ~/.zshrc
+source ~/.bashrc                      # or open a new terminal
+pnpm add -g @realitorg/claude-sync
+```
+
+- Claude Code started from a desktop launcher or a systemd unit does not read `~/.bashrc`: put `PNPM_HOME` and the `PATH` line in `~/.profile` too.
+- Copy `config.yaml` and `age-key.txt` into `~/.claude-sync/` with mode 600: `chmod 600 ~/.claude-sync/*`.
+- Shell scripts synced from another device (a status line, for instance) keep their executable bit only if the file existed with it: `chmod +x` them after the first pull.
+- `path_map` example: `"~/workspace": WORKSPACE`, or `"/srv/workspace": WORKSPACE` when the folder lives outside the home directory.
+
+### Windows
+
+```powershell
+pnpm setup                            # adds PNPM_HOME to the user PATH
+pnpm add -g @realitorg/claude-sync
+where.exe claude-sync                 # a single entry expected
+```
+
+- `pnpm setup` writes the user `PATH`: a line in the PowerShell profile is not enough for the hooks.
+- `path_map` takes the drive path with forward slashes: `"D:/workspace": WORKSPACE`.
+- Hooks and shell scripts run through Git Bash: keep `settings.json` commands POSIX (`~/...` paths, no `.exe`, no PowerShell syntax) so the same file works on every device.
+
 ## Daily use
 
 ```bash

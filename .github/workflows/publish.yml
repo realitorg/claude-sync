@@ -22,6 +22,6 @@ jobs:
           node-version: 24
           registry-url: https://registry.npmjs.org
       - if: github.event_name == 'push'
-        run: test "v$(npm pkg get version | tr -d '"')" = "$GITHUB_REF_NAME"
+        run: test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
       - run: npm install -g npm@latest
       - run: node scripts/publish-npm.mjs

@@ -35,18 +35,12 @@
   "engines": {
     "node": ">=14"
   },
-  "optionalDependencies": {
-    "@realitorg/claude-sync-darwin-arm64": "1.17.2",
-    "@realitorg/claude-sync-darwin-x64": "1.17.2",
-    "@realitorg/claude-sync-linux-arm64": "1.17.2",
-    "@realitorg/claude-sync-linux-x64": "1.17.2",
-    "@realitorg/claude-sync-win32-arm64": "1.17.2",
-    "@realitorg/claude-sync-win32-x64": "1.17.2"
-  },
   "publishConfig": {
     "access": "public"
   },
   "files": [
-    "bin/claude-sync.js"
+    "bin/claude-sync.js",
+    "bin/*/claude-sync",
+    "bin/*/claude-sync.exe"
   ]
 }

@@ -44,3 +44,6 @@ Thumbs.db
 .npmrc
 .env
 .env.*
+
+# Per-platform binaries packed into the npm package
+bin/*/

@@ -1,8 +1,10 @@
 package webdav
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -168,15 +170,17 @@ func TestWebDAVFullCycle(t *testing.T) {
 	testData := []byte("encrypted session data")
 	testKey := "sessions/abc123.age"
 
-	if err := client.Upload(ctx, testKey, testData); err != nil {
+	if err := client.Upload(ctx, testKey, bytes.NewReader(testData)); err != nil {
 		t.Fatalf("Upload() failed: %v", err)
 	}
 
 	// Test Download
-	downloaded, err := client.Download(ctx, testKey)
+	rc, err := client.Download(ctx, testKey)
 	if err != nil {
 		t.Fatalf("Download() failed: %v", err)
 	}
+	downloaded, _ := io.ReadAll(rc)
+	_ = rc.Close()
 	if string(downloaded) != string(testData) {
 		t.Errorf("Download() returned %q, want %q", string(downloaded), string(testData))
 	}
@@ -251,7 +255,7 @@ func TestWebDAVDeleteBatchIntegration(t *testing.T) {
 	// Upload multiple files
 	keys := []string{"file1.age", "file2.age", "file3.age"}
 	for _, key := range keys {
-		if err := client.Upload(ctx, key, []byte("data")); err != nil {
+		if err := client.Upload(ctx, key, strings.NewReader("data")); err != nil {
 			t.Fatalf("Upload(%s) failed: %v", key, err)
 		}
 	}

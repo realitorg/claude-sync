@@ -56,12 +56,12 @@ func New(cfg *appstorage.StorageConfig) (appstorage.Storage, error) {
 	}, nil
 }
 
-// Upload stores data with the given key
-func (c *Client) Upload(ctx context.Context, key string, data []byte) error {
+// Upload streams r to the given key
+func (c *Client) Upload(ctx context.Context, key string, r io.Reader) error {
 	wc := c.client.Bucket(c.bucket).Object(key).NewWriter(ctx)
 	wc.ContentType = "application/octet-stream"
 
-	if _, err := wc.Write(data); err != nil {
+	if _, err := io.Copy(wc, r); err != nil {
 		_ = wc.Close()
 		return fmt.Errorf("failed to write %s: %w", key, err)
 	}
@@ -73,25 +73,13 @@ func (c *Client) Upload(ctx context.Context, key string, data []byte) error {
 	return nil
 }
 
-// Download retrieves data for the given key
-func (c *Client) Download(ctx context.Context, key string) ([]byte, error) {
+// Download streams the object with the given key
+func (c *Client) Download(ctx context.Context, key string) (io.ReadCloser, error) {
 	rc, err := c.client.Bucket(c.bucket).Object(key).NewReader(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open %s: %w", key, err)
 	}
-	defer func() { _ = rc.Close() }()
-
-	// Limit download size to prevent memory exhaustion
-	limited := io.LimitReader(rc, appstorage.MaxDownloadSize+1)
-	data, err := io.ReadAll(limited)
-	if err != nil {
-		return nil, fmt.Errorf("failed to read %s: %w", key, err)
-	}
-	if int64(len(data)) > appstorage.MaxDownloadSize {
-		return nil, fmt.Errorf("file %s exceeds maximum download size of %d bytes", key, appstorage.MaxDownloadSize)
-	}
-
-	return data, nil
+	return appstorage.LimitedReadCloser(rc, key, appstorage.MaxDownloadSize), nil
 }
 
 // Delete removes the object with the given key

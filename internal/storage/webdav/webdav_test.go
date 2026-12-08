@@ -2,6 +2,7 @@ package webdav
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"sort"
@@ -174,7 +175,7 @@ func TestUpload(t *testing.T) {
 		httpClient: server.Client(),
 	}
 
-	err := client.Upload(context.Background(), "sessions/test.age", []byte("encrypted data"))
+	err := client.Upload(context.Background(), "sessions/test.age", strings.NewReader("encrypted data"))
 	if err != nil {
 		t.Errorf("Upload() error = %v", err)
 	}
@@ -199,7 +200,7 @@ func TestUploadError(t *testing.T) {
 		httpClient: server.Client(),
 	}
 
-	err := client.Upload(context.Background(), "test.age", []byte("data"))
+	err := client.Upload(context.Background(), "test.age", strings.NewReader("data"))
 	if err == nil {
 		t.Error("Upload() expected error for 500 response")
 	}
@@ -230,10 +231,12 @@ func TestDownload(t *testing.T) {
 		httpClient: server.Client(),
 	}
 
-	data, err := client.Download(context.Background(), "test.age")
+	rc, err := client.Download(context.Background(), "test.age")
 	if err != nil {
-		t.Errorf("Download() error = %v", err)
+		t.Fatalf("Download() error = %v", err)
 	}
+	data, _ := io.ReadAll(rc)
+	_ = rc.Close()
 	if string(data) != string(expectedData) {
 		t.Errorf("Download() = %q, want %q", string(data), string(expectedData))
 	}

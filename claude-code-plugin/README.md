@@ -7,6 +7,7 @@ Sync your Claude Code sessions across devices with encrypted cloud storage.
 - **Cross-device sync**: Continue Claude Code conversations on any laptop
 - **Interactive setup**: Natural conversation-based configuration via `/sync-init`
 - **Auto-sync**: optional pull on session start and push after each response (`/sync-auto`)
+- **Backups**: daily encrypted snapshots, 7 kept per device (`/sync-backup`)
 - **End-to-end encryption**: All files encrypted with age before upload
 - **Multi-provider**: Supports Cloudflare R2, AWS S3, and Google Cloud Storage
 
@@ -66,6 +67,7 @@ Claude will walk you through:
 | `/sync-reset` | Reset configuration (forgot passphrase) |
 | `/sync-update` | Check npm for a newer claude-sync |
 | `/sync-auto` | Turn automatic pull and push on or off |
+| `/sync-backup` | Back up, list or restore snapshots |
 | `/sync-help` | Show all commands and options |
 
 ### Command Options

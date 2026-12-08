@@ -584,7 +584,8 @@ func verifyKeyMatchesRemote(ctx context.Context, store storage.Storage, keyPath 
 		return err
 	}
 
-	_, err = enc.Decrypt(encrypted)
+	defer func() { _ = encrypted.Close() }()
+	_, err = enc.DecryptReader(encrypted)
 	if err != nil {
 		return &keyMismatchError{wrapped: err}
 	}

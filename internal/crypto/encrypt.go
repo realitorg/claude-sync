@@ -37,36 +37,50 @@ func NewEncryptor(keyPath string) (*Encryptor, error) {
 	}, nil
 }
 
-func (e *Encryptor) Encrypt(plaintext []byte) ([]byte, error) {
-	var buf bytes.Buffer
-
-	w, err := age.Encrypt(&buf, e.recipient)
+// EncryptWriter returns a writer that encrypts into w; Close finalizes it.
+func (e *Encryptor) EncryptWriter(w io.Writer) (io.WriteCloser, error) {
+	aw, err := age.Encrypt(w, e.recipient)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create encryption writer: %w", err)
 	}
-
-	if _, err := w.Write(plaintext); err != nil {
-		return nil, fmt.Errorf("failed to write encrypted data: %w", err)
-	}
-
-	if err := w.Close(); err != nil {
-		return nil, fmt.Errorf("failed to finalize encryption: %w", err)
-	}
-
-	return buf.Bytes(), nil
+	return aw, nil
 }
 
-func (e *Encryptor) Decrypt(ciphertext []byte) ([]byte, error) {
-	r, err := age.Decrypt(bytes.NewReader(ciphertext), e.identity)
+// DecryptReader returns a reader of the plaintext of r.
+func (e *Encryptor) DecryptReader(r io.Reader) (io.Reader, error) {
+	pr, err := age.Decrypt(r, e.identity)
 	if err != nil {
 		return nil, fmt.Errorf("failed to decrypt: %w", err)
 	}
+	return pr, nil
+}
 
+// Encrypt encrypts a small payload in memory.
+func (e *Encryptor) Encrypt(plaintext []byte) ([]byte, error) {
+	var buf bytes.Buffer
+	w, err := e.EncryptWriter(&buf)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := w.Write(plaintext); err != nil {
+		return nil, fmt.Errorf("failed to write encrypted data: %w", err)
+	}
+	if err := w.Close(); err != nil {
+		return nil, fmt.Errorf("failed to finalize encryption: %w", err)
+	}
+	return buf.Bytes(), nil
+}
+
+// Decrypt decrypts a small payload in memory.
+func (e *Encryptor) Decrypt(ciphertext []byte) ([]byte, error) {
+	r, err := e.DecryptReader(bytes.NewReader(ciphertext))
+	if err != nil {
+		return nil, err
+	}
 	plaintext, err := io.ReadAll(r)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read decrypted data: %w", err)
 	}
-
 	return plaintext, nil
 }
 

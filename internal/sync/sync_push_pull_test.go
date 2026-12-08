@@ -1,8 +1,10 @@
 package sync
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -30,16 +32,18 @@ func newMockStorage() *mockStorage {
 	return &mockStorage{objects: make(map[string]mockObject)}
 }
 
-func (m *mockStorage) Upload(_ context.Context, key string, data []byte) error {
+func (m *mockStorage) Upload(_ context.Context, key string, r io.Reader) error {
+	data, err := io.ReadAll(r)
+	if err != nil {
+		return err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	cp := make([]byte, len(data))
-	copy(cp, data)
-	m.objects[key] = mockObject{data: cp, lastModified: time.Now()}
+	m.objects[key] = mockObject{data: data, lastModified: time.Now()}
 	return nil
 }
 
-func (m *mockStorage) Download(_ context.Context, key string) ([]byte, error) {
+func (m *mockStorage) Download(_ context.Context, key string) (io.ReadCloser, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	obj, ok := m.objects[key]
@@ -48,7 +52,7 @@ func (m *mockStorage) Download(_ context.Context, key string) ([]byte, error) {
 	}
 	cp := make([]byte, len(obj.data))
 	copy(cp, obj.data)
-	return cp, nil
+	return io.NopCloser(bytes.NewReader(cp)), nil
 }
 
 func (m *mockStorage) Delete(_ context.Context, key string) error {
@@ -291,7 +295,7 @@ func TestPullDownloadsNewRemoteFiles(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Encrypt failed: %v", err)
 	}
-	if err := env.store.Upload(ctx, "CLAUDE.md.age", encrypted); err != nil {
+	if err := env.store.Upload(ctx, "CLAUDE.md.age", bytes.NewReader(encrypted)); err != nil {
 		t.Fatalf("Upload to mock failed: %v", err)
 	}
 
@@ -354,7 +358,7 @@ func TestPullDetectsConflicts(t *testing.T) {
 	}
 	// Small delay to ensure remote timestamp is after the state's Uploaded time
 	time.Sleep(10 * time.Millisecond)
-	if err := env.store.Upload(ctx, "history.jsonl.age", encrypted); err != nil {
+	if err := env.store.Upload(ctx, "history.jsonl.age", bytes.NewReader(encrypted)); err != nil {
 		t.Fatalf("Upload to mock failed: %v", err)
 	}
 
@@ -412,7 +416,7 @@ func TestNoConflictWhenOnlyRemoteChanged(t *testing.T) {
 		t.Fatalf("Encrypt failed: %v", err)
 	}
 	time.Sleep(10 * time.Millisecond)
-	if err := env.store.Upload(ctx, "CLAUDE.md.age", encrypted); err != nil {
+	if err := env.store.Upload(ctx, "CLAUDE.md.age", bytes.NewReader(encrypted)); err != nil {
 		t.Fatalf("Upload to mock failed: %v", err)
 	}
 
@@ -547,7 +551,7 @@ func TestConflictCreatesConflictFile(t *testing.T) {
 	remoteData := []byte("line1\nline2-remote\n")
 	encrypted, _ := env.syncer.encryptor.Encrypt(remoteData)
 	time.Sleep(10 * time.Millisecond)
-	if err := env.store.Upload(ctx, "history.jsonl.age", encrypted); err != nil {
+	if err := env.store.Upload(ctx, "history.jsonl.age", bytes.NewReader(encrypted)); err != nil {
 		t.Fatalf("Upload to mock failed: %v", err)
 	}
 
@@ -635,7 +639,7 @@ func TestPullSetsRestrictivePermissions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Encrypt failed: %v", err)
 	}
-	if err := env.store.Upload(ctx, "agents/helper.json.age", encrypted); err != nil {
+	if err := env.store.Upload(ctx, "agents/helper.json.age", bytes.NewReader(encrypted)); err != nil {
 		t.Fatalf("Upload to mock failed: %v", err)
 	}
 

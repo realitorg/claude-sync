@@ -1,7 +1,6 @@
 package webdav
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -93,13 +92,13 @@ func (c *Client) doRequest(ctx context.Context, method, url string, body io.Read
 	return c.httpClient.Do(req)
 }
 
-// Upload stores data with the given key, creating parent directories as needed.
-func (c *Client) Upload(ctx context.Context, key string, data []byte) error {
+// Upload streams r to the given key, creating parent directories as needed.
+func (c *Client) Upload(ctx context.Context, key string, r io.Reader) error {
 	if err := c.ensureParentDirs(ctx, key); err != nil {
 		return fmt.Errorf("failed to create parent directories for %s: %w", key, err)
 	}
 
-	resp, err := c.doRequest(ctx, "PUT", c.fullURL(key), bytes.NewReader(data), map[string]string{
+	resp, err := c.doRequest(ctx, "PUT", c.fullURL(key), r, map[string]string{
 		"Content-Type": "application/octet-stream",
 	})
 	if err != nil {
@@ -115,32 +114,23 @@ func (c *Client) Upload(ctx context.Context, key string, data []byte) error {
 	return nil
 }
 
-// Download retrieves data for the given key.
-func (c *Client) Download(ctx context.Context, key string) ([]byte, error) {
+// Download streams the object with the given key.
+func (c *Client) Download(ctx context.Context, key string) (io.ReadCloser, error) {
 	resp, err := c.doRequest(ctx, "GET", c.fullURL(key), nil, nil)
 	if err != nil {
 		return nil, fmt.Errorf("failed to download %s: %w", key, err)
 	}
-	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode == http.StatusNotFound {
+		_ = resp.Body.Close()
 		return nil, fmt.Errorf("object not found: %s", key)
 	}
 	if resp.StatusCode != http.StatusOK {
+		_ = resp.Body.Close()
 		return nil, fmt.Errorf("failed to download %s: HTTP %d", key, resp.StatusCode)
 	}
 
-	// Limit download size to prevent memory exhaustion
-	limited := io.LimitReader(resp.Body, storage.MaxDownloadSize+1)
-	data, err := io.ReadAll(limited)
-	if err != nil {
-		return nil, fmt.Errorf("failed to read %s: %w", key, err)
-	}
-	if int64(len(data)) > storage.MaxDownloadSize {
-		return nil, fmt.Errorf("file %s exceeds maximum download size of %d bytes", key, storage.MaxDownloadSize)
-	}
-
-	return data, nil
+	return storage.LimitedReadCloser(resp.Body, key, storage.MaxDownloadSize), nil
 }
 
 // Delete removes the object with the given key.

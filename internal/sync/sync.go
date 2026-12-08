@@ -1,12 +1,9 @@
 package sync
 
 import (
-	"bytes"
-	"compress/gzip"
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -26,9 +23,11 @@ import (
 
 const defaultWorkers = 10
 
-// maxDecompressedSize is the maximum allowed size for decompressed data (500MB).
-// This prevents decompression bomb attacks from consuming excessive memory.
-const maxDecompressedSize = 500 * 1024 * 1024
+// maxDecompressedSizeMB caps a decompressed file, in MB, against
+// decompression bombs.
+const maxDecompressedSizeMB = 4096
+
+const maxDecompressedSize = maxDecompressedSizeMB << 20
 
 // ManifestKey is the remote storage key for file metadata (mtimes).
 const ManifestKey = "_metadata/manifest.json"
@@ -421,109 +420,6 @@ func (s *Syncer) Status(ctx context.Context) ([]FileChange, error) {
 	return s.state.DetectChanges(s.claudeDir, s.syncPaths(), s.isExcluded)
 }
 
-func (s *Syncer) uploadFile(ctx context.Context, relativePath string) error {
-	fullPath := filepath.Join(s.claudeDir, relativePath)
-
-	// Read file
-	data, err := os.ReadFile(fullPath)
-	if err != nil {
-		return fmt.Errorf("failed to read file: %w", err)
-	}
-
-	// Replace machine-specific paths with portable tokens in session content
-	if IsPortableContentPath(relativePath) {
-		data = s.paths.NormalizeContent(relativePath, data)
-	}
-
-	// Compress
-	compressed, err := gzipCompress(data)
-	if err != nil {
-		return fmt.Errorf("failed to compress: %w", err)
-	}
-
-	// Encrypt
-	encrypted, err := s.encryptor.Encrypt(compressed)
-	if err != nil {
-		return fmt.Errorf("failed to encrypt: %w", err)
-	}
-
-	// Upload
-	remoteKey := s.remoteKey(relativePath)
-	if err := s.storage.Upload(ctx, remoteKey, encrypted); err != nil {
-		return fmt.Errorf("failed to upload: %w", err)
-	}
-
-	// Update state
-	info, _ := os.Stat(fullPath)
-	hash, _ := HashFile(fullPath)
-	s.state.UpdateFile(relativePath, info, hash)
-	s.state.MarkUploaded(relativePath)
-
-	return nil
-}
-
-// downloadFile downloads and decrypts a file from remote storage.
-// If originalMtime is non-nil, the file's modification time will be restored to that value.
-func (s *Syncer) downloadFile(ctx context.Context, relativePath, remoteKey string, originalMtime *time.Time) error {
-	// Download
-	encrypted, err := s.storage.Download(ctx, remoteKey)
-	if err != nil {
-		return fmt.Errorf("failed to download: %w", err)
-	}
-
-	// Decrypt
-	data, err := s.encryptor.Decrypt(encrypted)
-	if err != nil {
-		return fmt.Errorf("failed to decrypt: %w", err)
-	}
-
-	// Decompress if gzipped (backward-compatible with uncompressed data)
-	if isGzipped(data) {
-		data, err = gzipDecompress(data)
-		if err != nil {
-			return fmt.Errorf("failed to decompress: %w", err)
-		}
-	}
-
-	// Replace portable tokens with this device's paths in session content
-	if IsPortableContentPath(relativePath) {
-		data = s.paths.ResolveContent(relativePath, data)
-	}
-
-	// Guard against path traversal from crafted remote keys
-	fullPath := filepath.Join(s.claudeDir, relativePath)
-	if !strings.HasPrefix(filepath.Clean(fullPath), filepath.Clean(s.claudeDir)+string(filepath.Separator)) {
-		return fmt.Errorf("refusing to write outside %s: %s", s.claudeDir, relativePath)
-	}
-
-	// Ensure directory exists
-	dir := filepath.Dir(fullPath)
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return fmt.Errorf("failed to create directory: %w", err)
-	}
-
-	// Transcripts can contain secrets echoed by tools: keep them user-only
-	if err := os.WriteFile(fullPath, data, 0600); err != nil {
-		return fmt.Errorf("failed to write file: %w", err)
-	}
-
-	// Restore original modification time if provided
-	if originalMtime != nil {
-		if err := os.Chtimes(fullPath, *originalMtime, *originalMtime); err != nil {
-			// Log but don't fail - mtime restoration is best-effort
-			s.log("Warning: failed to restore mtime for %s: %v", relativePath, err)
-		}
-	}
-
-	// Update state
-	info, _ := os.Stat(fullPath)
-	hash, _ := HashFile(fullPath)
-	s.state.UpdateFile(relativePath, info, hash)
-	s.state.MarkUploaded(relativePath)
-
-	return nil
-}
-
 func (s *Syncer) handleConflict(ctx context.Context, relativePath string, remoteObj storage.ObjectInfo) error {
 	s.log("Conflict detected: %s (keeping local, saving remote as .conflict)", relativePath)
 
@@ -557,21 +453,7 @@ func (s *Syncer) uploadManifest(ctx context.Context) error {
 		return fmt.Errorf("failed to serialize manifest: %w", err)
 	}
 
-	// Compress
-	compressed, err := gzipCompress(data)
-	if err != nil {
-		return fmt.Errorf("failed to compress manifest: %w", err)
-	}
-
-	// Encrypt
-	encrypted, err := s.encryptor.Encrypt(compressed)
-	if err != nil {
-		return fmt.Errorf("failed to encrypt manifest: %w", err)
-	}
-
-	// Upload
-	remoteKey := ManifestKey + ".age"
-	if err := s.storage.Upload(ctx, remoteKey, encrypted); err != nil {
+	if err := s.putBlob(ctx, ManifestKey+".age", data); err != nil {
 		return fmt.Errorf("failed to upload manifest: %w", err)
 	}
 
@@ -581,27 +463,13 @@ func (s *Syncer) uploadManifest(ctx context.Context) error {
 // downloadManifest downloads and parses the file manifest from remote storage.
 // Returns nil if no manifest exists (backward compatibility with older syncs).
 func (s *Syncer) downloadManifest(ctx context.Context) (*FileManifest, error) {
-	remoteKey := ManifestKey + ".age"
-
-	// Download
-	encrypted, err := s.storage.Download(ctx, remoteKey)
-	if err != nil {
+	data, found, err := s.getBlob(ctx, ManifestKey+".age")
+	if !found {
 		// Manifest may not exist for older syncs - that's OK
 		return nil, nil
 	}
-
-	// Decrypt
-	data, err := s.encryptor.Decrypt(encrypted)
 	if err != nil {
-		return nil, fmt.Errorf("failed to decrypt manifest: %w", err)
-	}
-
-	// Decompress if gzipped
-	if isGzipped(data) {
-		data, err = gzipDecompress(data)
-		if err != nil {
-			return nil, fmt.Errorf("failed to decompress manifest: %w", err)
-		}
+		return nil, fmt.Errorf("failed to read manifest: %w", err)
 	}
 
 	// Parse
@@ -644,8 +512,8 @@ func (s *Syncer) buildRemoteMap(remoteObjects []storage.ObjectInfo) (remoteFiles
 		if strings.HasPrefix(localPath, "_external/") {
 			continue
 		}
-		// Skip metadata files (manifest, etc.)
-		if strings.HasPrefix(localPath, "_metadata/") {
+		// Skip metadata files (manifest, etc.) and backups
+		if strings.HasPrefix(localPath, "_metadata/") || strings.HasPrefix(localPath, BackupPrefix) {
 			continue
 		}
 		// Skip excluded paths
@@ -906,18 +774,7 @@ func (s *Syncer) PushMCP(ctx context.Context) (*MCPPushResult, error) {
 		return nil, fmt.Errorf("failed to serialize MCP servers: %w", err)
 	}
 
-	compressed, err := gzipCompress(data)
-	if err != nil {
-		return nil, fmt.Errorf("failed to compress: %w", err)
-	}
-
-	encrypted, err := s.encryptor.Encrypt(compressed)
-	if err != nil {
-		return nil, fmt.Errorf("failed to encrypt: %w", err)
-	}
-
-	remoteKey := config.MCPRemoteKey + ".age"
-	if err := s.storage.Upload(ctx, remoteKey, encrypted); err != nil {
+	if err := s.putBlob(ctx, config.MCPRemoteKey+".age", data); err != nil {
 		return nil, fmt.Errorf("failed to upload MCP servers: %w", err)
 	}
 
@@ -949,24 +806,14 @@ func (s *Syncer) PullMCP(ctx context.Context) (*MCPPullResult, error) {
 	result := &MCPPullResult{}
 
 	// Download remote MCP data
-	remoteKey := config.MCPRemoteKey + ".age"
-	encrypted, err := s.storage.Download(ctx, remoteKey)
-	if err != nil {
+	decrypted, found, err := s.getBlob(ctx, config.MCPRemoteKey+".age")
+	if !found {
 		// If the key doesn't exist, no remote MCP data
 		result.NoRemote = true
 		return result, nil
 	}
-
-	decrypted, err := s.encryptor.Decrypt(encrypted)
 	if err != nil {
-		return nil, fmt.Errorf("failed to decrypt MCP data: %w", err)
-	}
-
-	if isGzipped(decrypted) {
-		decrypted, err = gzipDecompress(decrypted)
-		if err != nil {
-			return nil, fmt.Errorf("failed to decompress MCP data: %w", err)
-		}
+		return nil, fmt.Errorf("failed to read MCP data: %w", err)
 	}
 
 	var remoteServers MCPServers
@@ -1079,44 +926,5 @@ func (s *Syncer) MCPStatus(ctx context.Context) (*MCPStatusResult, error) {
 	stateFile := s.state.GetFile(config.MCPRemoteKey)
 	result.HasChanges = stateFile == nil || stateFile.Hash != newHash
 
-	return result, nil
-}
-
-// isGzipped checks if data starts with the gzip magic number (0x1f 0x8b).
-func isGzipped(data []byte) bool {
-	return len(data) >= 2 && data[0] == 0x1f && data[1] == 0x8b
-}
-
-func gzipCompress(data []byte) ([]byte, error) {
-	var buf bytes.Buffer
-	w, err := gzip.NewWriterLevel(&buf, gzip.BestSpeed)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := w.Write(data); err != nil {
-		return nil, err
-	}
-	if err := w.Close(); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
-}
-
-func gzipDecompress(data []byte) ([]byte, error) {
-	r, err := gzip.NewReader(bytes.NewReader(data))
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = r.Close() }()
-
-	// Limit decompressed size to prevent decompression bomb attacks
-	limited := io.LimitReader(r, maxDecompressedSize+1)
-	result, err := io.ReadAll(limited)
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(result)) > maxDecompressedSize {
-		return nil, fmt.Errorf("decompressed data exceeds %d bytes limit", maxDecompressedSize)
-	}
 	return result, nil
 }

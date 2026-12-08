@@ -1,7 +1,6 @@
 package r2
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -10,6 +9,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/feature/s3/manager"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 
@@ -47,6 +47,8 @@ func New(cfg *storage.StorageConfig) (storage.Storage, error) {
 
 	client := s3.NewFromConfig(awsCfg, func(o *s3.Options) {
 		o.BaseEndpoint = aws.String(endpoint)
+		o.RequestChecksumCalculation = aws.RequestChecksumCalculationWhenRequired
+		o.ResponseChecksumValidation = aws.ResponseChecksumValidationWhenRequired
 	})
 
 	return &Client{
@@ -55,12 +57,14 @@ func New(cfg *storage.StorageConfig) (storage.Storage, error) {
 	}, nil
 }
 
-// Upload stores data with the given key
-func (c *Client) Upload(ctx context.Context, key string, data []byte) error {
-	_, err := c.client.PutObject(ctx, &s3.PutObjectInput{
+// Upload streams r to the given key, in parts when it is large
+func (c *Client) Upload(ctx context.Context, key string, r io.Reader) error {
+	_, err := manager.NewUploader(c.client, func(u *manager.Uploader) {
+		u.PartSize = 16 << 20
+	}).Upload(ctx, &s3.PutObjectInput{
 		Bucket:      aws.String(c.bucket),
 		Key:         aws.String(key),
-		Body:        bytes.NewReader(data),
+		Body:        r,
 		ContentType: aws.String("application/octet-stream"),
 	})
 	if err != nil {
@@ -69,8 +73,8 @@ func (c *Client) Upload(ctx context.Context, key string, data []byte) error {
 	return nil
 }
 
-// Download retrieves data for the given key
-func (c *Client) Download(ctx context.Context, key string) ([]byte, error) {
+// Download streams the object with the given key
+func (c *Client) Download(ctx context.Context, key string) (io.ReadCloser, error) {
 	result, err := c.client.GetObject(ctx, &s3.GetObjectInput{
 		Bucket: aws.String(c.bucket),
 		Key:    aws.String(key),
@@ -78,19 +82,7 @@ func (c *Client) Download(ctx context.Context, key string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to download %s: %w", key, err)
 	}
-	defer func() { _ = result.Body.Close() }()
-
-	// Limit download size to prevent memory exhaustion
-	limited := io.LimitReader(result.Body, storage.MaxDownloadSize+1)
-	data, err := io.ReadAll(limited)
-	if err != nil {
-		return nil, fmt.Errorf("failed to read %s: %w", key, err)
-	}
-	if int64(len(data)) > storage.MaxDownloadSize {
-		return nil, fmt.Errorf("file %s exceeds maximum download size of %d bytes", key, storage.MaxDownloadSize)
-	}
-
-	return data, nil
+	return storage.LimitedReadCloser(result.Body, key, storage.MaxDownloadSize), nil
 }
 
 // Delete removes the object with the given key

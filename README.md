@@ -46,6 +46,21 @@ claude-sync auto status
 
 Push and pull take a lock, so parallel sessions never sync at the same time. Enable it on a device only after a first manual pull.
 
+Claude Code shows one line at session start, for example `claude-sync: pulled 3 files · backup 5h ago`, with a warning when the last push or backup failed. After each response, the push runs in the background, so large sessions upload without slowing Claude Code; a failed push is reported after the next response.
+
+## Backups
+
+With automatic sync on, a session start also backs up everything synced, conversations included, once a day and in the background. Each device keeps its 7 newest snapshots under `_backups/<device>/` in the bucket, encrypted like the rest; push and pull ignore them.
+
+```bash
+claude-sync backup                          # back up now
+claude-sync backup --keep 14                # keep two weeks
+claude-sync backup list                     # this device's snapshots
+claude-sync backup restore <id> --to DIR    # extract one into an empty folder
+```
+
+Files are streamed, never loaded whole: a single file may be up to 1024 MB compressed (4096 MB uncompressed); a snapshot is cut into objects of 512 MB.
+
 ## Platform notes
 
 The hooks of automatic sync run `claude-sync` with the environment Claude Code was started from: the global bin folder of the package manager must be on the `PATH` of that environment, not only of an interactive shell. Check with `claude-sync auto status` from a new terminal, then restart Claude Code.
@@ -89,6 +104,7 @@ where.exe claude-sync                 # a single entry expected
 ```bash
 claude-sync pull     # start of a session (automatic with auto sync)
 claude-sync push     # end of a session (automatic with auto sync)
+claude-sync backup   # snapshot now (daily with auto sync)
 claude-sync status   # pending local changes
 claude-sync diff     # local versus remote
 claude-sync conflicts

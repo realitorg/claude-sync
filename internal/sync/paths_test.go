@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -257,7 +258,7 @@ func TestMigratePaths(t *testing.T) {
 	}
 
 	// A key owned by another device: no local copy here
-	if err := store.Upload(ctx, "projects/-Users-zed-other/x.jsonl.age", []byte("opaque")); err != nil {
+	if err := store.Upload(ctx, "projects/-Users-zed-other/x.jsonl.age", strings.NewReader("opaque")); err != nil {
 		t.Fatal(err)
 	}
 

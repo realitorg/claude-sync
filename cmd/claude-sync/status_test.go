@@ -1,0 +1,81 @@
+package main
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func setupHome(t *testing.T) {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	if err := os.MkdirAll(filepath.Join(os.Getenv("HOME"), ".claude-sync"), 0700); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRecordAndLoadOp(t *testing.T) {
+	setupHome(t)
+	if loadOp("push") != nil {
+		t.Fatal("status before any run")
+	}
+	recordOp("push", "", errors.New("boom"))
+	st := loadOp("push")
+	if st == nil || st.OK || st.Error != "boom" {
+		t.Fatalf("loadOp = %+v", st)
+	}
+}
+
+func TestBackupDue(t *testing.T) {
+	cases := []struct {
+		st   *opStatus
+		want bool
+	}{
+		{nil, true},
+		{&opStatus{At: time.Now().Add(-2 * time.Hour), OK: true}, false},
+		{&opStatus{At: time.Now().Add(-25 * time.Hour), OK: true}, true},
+		{&opStatus{At: time.Now().Add(-10 * time.Minute)}, false},
+		{&opStatus{At: time.Now().Add(-2 * time.Hour)}, true},
+	}
+	for i, c := range cases {
+		if got := backupDue(c.st); got != c.want {
+			t.Errorf("case %d: backupDue = %v, want %v", i, got, c.want)
+		}
+	}
+}
+
+func TestSessionStartMessage(t *testing.T) {
+	setupHome(t)
+	recordOp("backup", "1 MB in 1 parts", nil)
+	recordOp("push", "", errors.New("network down"))
+	opDetail = "pulled 3 files"
+	t.Cleanup(func() { opDetail = "" })
+
+	msg := sessionStartMessage(false, nil)
+	for _, want := range []string{"claude-sync: ", "pulled 3 files", "last push failed", "network down", "backup just now"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("message %q lacks %q", msg, want)
+		}
+	}
+	if msg := sessionStartMessage(false, errors.New("offline")); !strings.Contains(msg, "pull failed: offline") {
+		t.Errorf("message %q lacks the pull failure", msg)
+	}
+}
+
+func TestAgoAndSummary(t *testing.T) {
+	if got := ago(time.Now().Add(-3 * time.Hour)); got != "3h ago" {
+		t.Errorf("ago = %q", got)
+	}
+	if got := ago(time.Now().Add(-72 * time.Hour)); got != "3d ago" {
+		t.Errorf("ago = %q", got)
+	}
+	if got := syncSummary(0, "pulled", "up to date"); got != "up to date" {
+		t.Errorf("summary = %q", got)
+	}
+	if got := syncSummary(2, "pulled", "up to date"); got != "pulled 2 files" {
+		t.Errorf("summary = %q", got)
+	}
+}

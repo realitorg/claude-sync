@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"fmt"
+	"io"
 	"time"
 )
 
@@ -16,9 +17,12 @@ const (
 	ProviderWebDAV Provider = "webdav"
 )
 
-// MaxDownloadSize is the maximum allowed size for a single downloaded object (100MB).
+// MaxDownloadSizeMB caps a single downloaded object, in MB.
+const MaxDownloadSizeMB = 1024
+
+// MaxDownloadSize is MaxDownloadSizeMB in bytes.
 // This prevents memory exhaustion from oversized or malicious remote files.
-const MaxDownloadSize = 100 * 1024 * 1024
+const MaxDownloadSize = MaxDownloadSizeMB << 20
 
 // ObjectInfo contains metadata about a stored object
 type ObjectInfo struct {
@@ -30,11 +34,12 @@ type ObjectInfo struct {
 
 // Storage defines the interface for cloud storage operations
 type Storage interface {
-	// Upload stores data with the given key
-	Upload(ctx context.Context, key string, data []byte) error
+	// Upload streams r to the given key
+	Upload(ctx context.Context, key string, r io.Reader) error
 
-	// Download retrieves data for the given key
-	Download(ctx context.Context, key string) ([]byte, error)
+	// Download streams the object; the caller closes it. Reading more than
+	// MaxDownloadSize fails.
+	Download(ctx context.Context, key string) (io.ReadCloser, error)
 
 	// Delete removes the object with the given key
 	Delete(ctx context.Context, key string) error
@@ -83,3 +88,26 @@ var NewGCS func(cfg *StorageConfig) (Storage, error)
 
 // NewWebDAV creates a new WebDAV storage adapter (implemented in webdav/webdav.go)
 var NewWebDAV func(cfg *StorageConfig) (Storage, error)
+
+// LimitedReadCloser stops with an error once more than limit bytes are read,
+// instead of silently truncating like io.LimitReader.
+func LimitedReadCloser(rc io.ReadCloser, key string, limit int64) io.ReadCloser {
+	return &limitedReadCloser{rc: rc, key: key, left: limit}
+}
+
+type limitedReadCloser struct {
+	rc   io.ReadCloser
+	key  string
+	left int64
+}
+
+func (l *limitedReadCloser) Read(p []byte) (int, error) {
+	n, err := l.rc.Read(p)
+	l.left -= int64(n)
+	if l.left < 0 {
+		return n, fmt.Errorf("%s exceeds the maximum download size of %d MB", l.key, MaxDownloadSizeMB)
+	}
+	return n, err
+}
+
+func (l *limitedReadCloser) Close() error { return l.rc.Close() }

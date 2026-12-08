@@ -1,8 +1,11 @@
 package storage
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"io"
+	"strings"
 	"testing"
 )
 
@@ -17,18 +20,26 @@ type MockStorage struct {
 	BucketExistsFunc func(ctx context.Context) (bool, error)
 }
 
-func (m *MockStorage) Upload(ctx context.Context, key string, data []byte) error {
+func (m *MockStorage) Upload(ctx context.Context, key string, r io.Reader) error {
 	if m.UploadFunc != nil {
+		data, err := io.ReadAll(r)
+		if err != nil {
+			return err
+		}
 		return m.UploadFunc(ctx, key, data)
 	}
 	return nil
 }
 
-func (m *MockStorage) Download(ctx context.Context, key string) ([]byte, error) {
+func (m *MockStorage) Download(ctx context.Context, key string) (io.ReadCloser, error) {
 	if m.DownloadFunc != nil {
-		return m.DownloadFunc(ctx, key)
+		data, err := m.DownloadFunc(ctx, key)
+		if err != nil {
+			return nil, err
+		}
+		return io.NopCloser(bytes.NewReader(data)), nil
 	}
-	return nil, nil
+	return io.NopCloser(bytes.NewReader(nil)), nil
 }
 
 func (m *MockStorage) Delete(ctx context.Context, key string) error {
@@ -203,15 +214,16 @@ func TestMockStorage_Interface(t *testing.T) {
 	}
 
 	// Test Upload
-	if err := mock.Upload(ctx, "test-key", []byte("test-data")); err != nil {
+	if err := mock.Upload(ctx, "test-key", strings.NewReader("test-data")); err != nil {
 		t.Errorf("Upload() error = %v", err)
 	}
 
 	// Test Download
-	data, err := mock.Download(ctx, "test-key")
+	rc, err := mock.Download(ctx, "test-key")
 	if err != nil {
-		t.Errorf("Download() error = %v", err)
+		t.Fatalf("Download() error = %v", err)
 	}
+	data, _ := io.ReadAll(rc)
 	if string(data) != "downloaded-data" {
 		t.Errorf("Download() = %q, want %q", string(data), "downloaded-data")
 	}

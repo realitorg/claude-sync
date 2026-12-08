@@ -20,6 +20,7 @@ Display available commands and their options.
 | `/sync-reset` | Reset configuration (forgot passphrase) |
 | `/sync-update` | Check npm for a newer claude-sync |
 | `/sync-auto` | Turn automatic pull and push on or off |
+| `/sync-backup` | Back up, list or restore snapshots |
 | `/sync-help` | Show this help |
 
 ## Init Options

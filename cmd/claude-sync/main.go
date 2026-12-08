@@ -58,8 +58,9 @@ func main() {
 
 	rootCmd.AddCommand(
 		initCmd(),
-		pushCmd(),
-		pullCmd(),
+		tracked("push", pushCmd()),
+		tracked("pull", pullCmd()),
+		backupCmd(),
 		statusCmd(),
 		diffCmd(),
 		conflictsCmd(),
@@ -1074,6 +1075,10 @@ func pushCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			opDetail = syncSummary(len(result.Uploaded), "uploaded", "nothing to push")
+			if len(result.Errors) > 0 {
+				opWarning = fmt.Errorf("%d files failed, first: %v", len(result.Errors), result.Errors[0])
+			}
 
 			if !quiet {
 				fmt.Println() // Clear the progress line
@@ -1210,6 +1215,10 @@ Examples:
 			result, err := syncer.Pull(ctx)
 			if err != nil {
 				return err
+			}
+			opDetail = syncSummary(len(result.Downloaded), "pulled", "up to date")
+			if len(result.Errors) > 0 {
+				opWarning = fmt.Errorf("%d files failed, first: %v", len(result.Errors), result.Errors[0])
 			}
 
 			if !quiet {
@@ -1782,6 +1791,9 @@ Examples:
 						} else {
 							deleted := 0
 							for _, obj := range objects {
+								if strings.HasPrefix(obj.Key, sync.BackupPrefix) {
+									continue // backups survive a reset
+								}
 								if err := store.Delete(ctx, obj.Key); err != nil {
 									printWarning("Failed to delete " + obj.Key)
 								} else {
@@ -2048,6 +2060,7 @@ func verifyKeyMatchesRemote(ctx context.Context, store storage.Storage, keyPath 
 	if err != nil {
 		return nil // Download failed, will fail later during pull
 	}
+	defer func() { _ = encrypted.Close() }()
 
 	// Try to decrypt with current key
 	enc, err := crypto.NewEncryptor(keyPath)
@@ -2055,7 +2068,7 @@ func verifyKeyMatchesRemote(ctx context.Context, store storage.Storage, keyPath 
 		return fmt.Errorf("failed to load encryption key: %w", err)
 	}
 
-	_, err = enc.Decrypt(encrypted)
+	_, err = enc.DecryptReader(encrypted)
 	if err != nil {
 		return fmt.Errorf("key_mismatch: cannot decrypt remote files with current key")
 	}

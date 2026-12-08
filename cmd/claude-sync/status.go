@@ -1,0 +1,207 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+	"github.com/tawanorg/claude-sync/internal/config"
+)
+
+// opStatus is the outcome of the last push, pull or backup, kept in
+// ~/.claude-sync/status/<op>.json for the session start message.
+type opStatus struct {
+	At     time.Time `json:"at"`
+	OK     bool      `json:"ok"`
+	Detail string    `json:"detail,omitempty"`
+	Error  string    `json:"error,omitempty"`
+}
+
+// Set by the push and pull commands for the tracking wrapper.
+var (
+	opDetail  string
+	opWarning error
+	opSkipped bool
+)
+
+func statusPath(op string) string {
+	return filepath.Join(config.ConfigDirPath(), "status", op+".json")
+}
+
+func recordOp(op, detail string, err error) {
+	st := opStatus{At: time.Now(), OK: err == nil, Detail: detail}
+	if err != nil {
+		st.Error = err.Error()
+	}
+	data, _ := json.Marshal(st)
+	path := statusPath(op)
+	if os.MkdirAll(filepath.Dir(path), 0700) != nil {
+		return
+	}
+	tmp := path + ".tmp"
+	if os.WriteFile(tmp, data, 0600) == nil {
+		_ = os.Rename(tmp, path)
+	}
+}
+
+func loadOp(op string) *opStatus {
+	data, err := os.ReadFile(statusPath(op))
+	if err != nil {
+		return nil
+	}
+	var st opStatus
+	if json.Unmarshal(data, &st) != nil {
+		return nil
+	}
+	return &st
+}
+
+// readHookEvent returns the hook event Claude Code passes on stdin, or "" when
+// not run from a hook.
+func readHookEvent() string {
+	fi, err := os.Stdin.Stat()
+	if err != nil || fi.Mode()&os.ModeCharDevice != 0 {
+		return ""
+	}
+	ch := make(chan []byte, 1)
+	go func() {
+		b, _ := io.ReadAll(io.LimitReader(os.Stdin, 1<<20))
+		ch <- b
+	}()
+	select {
+	case b := <-ch:
+		var in struct {
+			HookEventName string `json:"hook_event_name"`
+		}
+		_ = json.Unmarshal(b, &in)
+		return in.HookEventName
+	case <-time.After(500 * time.Millisecond):
+		return ""
+	}
+}
+
+// tracked records the outcome of a push or pull. Run from a Claude Code hook,
+// it always exits 0 and reports through a message shown to the user. At
+// session start it pulls, then sums up the state. At each stop it starts the
+// push detached, so a large upload is never cut by the hook timeout, and
+// alerts while the last push failed.
+func tracked(op string, cmd *cobra.Command) *cobra.Command {
+	run := cmd.RunE
+	cmd.RunE = func(c *cobra.Command, args []string) error {
+		event := ""
+		if quiet {
+			event = readHookEvent()
+		}
+		if event == "Stop" {
+			var msg string
+			if last := loadOp(op); last != nil && !last.OK {
+				msg = fmt.Sprintf("claude-sync: ⚠ last %s failed %s: %s", op, ago(last.At), last.Error)
+			}
+			if err := startDetached(op, op, "--quiet"); err != nil {
+				msg = fmt.Sprintf("claude-sync: ⚠ %s not started: %v", op, err)
+			}
+			emitHookMessage(msg)
+			return nil
+		}
+		opDetail, opWarning, opSkipped = "", nil, false
+		err := run(c, args)
+		if err == nil {
+			err = opWarning
+		}
+		if !opSkipped && !errors.Is(err, errSyncRunning) && (opDetail != "" || err != nil) {
+			recordOp(op, opDetail, err)
+		}
+		if event == "" {
+			return err
+		}
+		if event == "SessionStart" {
+			emitHookMessage(sessionStartMessage(opSkipped, err))
+		} else if err != nil {
+			emitHookMessage(fmt.Sprintf("claude-sync: ⚠ %s failed: %v", op, err))
+		}
+		return nil
+	}
+	return cmd
+}
+
+func emitHookMessage(msg string) {
+	if msg != "" {
+		_ = json.NewEncoder(os.Stdout).Encode(map[string]string{"systemMessage": msg})
+	}
+}
+
+// sessionStartMessage sums up the sync and backup state in one line, starting
+// the daily backup when it is due.
+func sessionStartMessage(skipped bool, pullErr error) string {
+	var parts []string
+	switch {
+	case pullErr != nil:
+		parts = append(parts, "⚠ pull failed: "+pullErr.Error())
+	case skipped:
+		parts = append(parts, "sync already running")
+	case opDetail != "":
+		parts = append(parts, opDetail)
+	}
+	if push := loadOp("push"); push != nil && !push.OK {
+		parts = append(parts, fmt.Sprintf("⚠ last push failed %s: %s", ago(push.At), push.Error))
+	}
+
+	backup := loadOp("backup")
+	switch {
+	case lockHeld("backup"):
+		parts = append(parts, "backup running")
+	case backupDue(backup):
+		if err := startBackgroundBackup(); err != nil {
+			parts = append(parts, "⚠ backup not started: "+err.Error())
+		} else {
+			parts = append(parts, "backup started")
+		}
+	case !backup.OK:
+		parts = append(parts, fmt.Sprintf("⚠ last backup failed %s: %s", ago(backup.At), backup.Error))
+	default:
+		parts = append(parts, "backup "+ago(backup.At))
+	}
+	return "claude-sync: " + strings.Join(parts, " · ")
+}
+
+// backupDue is true a day after the last backup, or an hour after a failed one.
+func backupDue(last *opStatus) bool {
+	if last == nil {
+		return true
+	}
+	if last.OK {
+		return time.Since(last.At) >= 24*time.Hour
+	}
+	return time.Since(last.At) >= time.Hour
+}
+
+func ago(t time.Time) string {
+	d := time.Since(t)
+	switch {
+	case d < time.Minute:
+		return "just now"
+	case d < time.Hour:
+		return fmt.Sprintf("%dm ago", int(d.Minutes()))
+	case d < 48*time.Hour:
+		return fmt.Sprintf("%dh ago", int(d.Hours()))
+	default:
+		return fmt.Sprintf("%dd ago", int(d.Hours()/24))
+	}
+}
+
+func syncSummary(n int, verb, none string) string {
+	switch n {
+	case 0:
+		return none
+	case 1:
+		return verb + " 1 file"
+	default:
+		return fmt.Sprintf("%s %d files", verb, n)
+	}
+}

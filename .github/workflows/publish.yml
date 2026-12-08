@@ -3,6 +3,7 @@ name: publish
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -20,6 +21,7 @@ jobs:
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
-      - run: test "v$(npm pkg get version | tr -d '"')" = "$GITHUB_REF_NAME"
+      - if: github.event_name == 'push'
+        run: test "v$(npm pkg get version | tr -d '"')" = "$GITHUB_REF_NAME"
       - run: npm install -g npm@latest
       - run: node scripts/publish-npm.mjs

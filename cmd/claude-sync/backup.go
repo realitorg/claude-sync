@@ -35,7 +35,8 @@ Examples:
   claude-sync backup list                    # snapshots of every device
   claude-sync backup restore <id> --to DIR   # extract a snapshot into DIR
   claude-sync backup restore <id> --to DIR --device old-mac`,
-		Args: cobra.NoArgs,
+		Args:         cobra.NoArgs,
+		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if background {
 				return startBackup(keep, daily)

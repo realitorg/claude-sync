@@ -1,6 +1,6 @@
 {
   "name": "@realitorg/claude-sync",
-  "version": "1.18.0",
+  "version": "1.18.1",
   "description": "Sync Claude Code sessions across devices with encrypted cloud storage",
   "bin": {
     "claude-sync": "./bin/claude-sync.js"

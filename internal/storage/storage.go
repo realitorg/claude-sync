@@ -5,6 +5,10 @@ import (
 	"fmt"
 	"io"
 	"time"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/aws/ratelimit"
+	"github.com/aws/aws-sdk-go-v2/aws/retry"
 )
 
 // Provider represents a storage provider type
@@ -16,10 +20,6 @@ const (
 	ProviderGCS    Provider = "gcs"
 	ProviderWebDAV Provider = "webdav"
 )
-
-// MaxAttempts is how often a request is tried, so a network glitch does not
-// fail a long backup.
-const MaxAttempts = 10
 
 // MaxDownloadSizeMB caps a single downloaded object, in MB.
 const MaxDownloadSizeMB = 1024
@@ -115,3 +115,13 @@ func (l *limitedReadCloser) Read(p []byte) (int, error) {
 }
 
 func (l *limitedReadCloser) Close() error { return l.rc.Close() }
+
+// NewRetryer retries a request up to 10 times, without the SDK's retry quota:
+// a network drop (sleep, Wi-Fi change) must not fail a long backup.
+func NewRetryer() aws.Retryer {
+	return retry.NewStandard(func(o *retry.StandardOptions) {
+		o.MaxAttempts = 10
+		o.MaxBackoff = 30 * time.Second
+		o.RateLimiter = ratelimit.None
+	})
+}

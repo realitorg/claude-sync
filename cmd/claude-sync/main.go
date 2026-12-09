@@ -1122,6 +1122,8 @@ func pushCmd() *cobra.Command {
 	}
 
 	cmd.Flags().BoolVar(&includeMCP, "include-mcp", false, "Also sync MCP server configs from ~/.claude.json")
+	cmd.Flags().BoolVar(&waitForLock, "wait", false, "Wait for a running push instead of skipping")
+	_ = cmd.Flags().MarkHidden("wait")
 	return cmd
 }
 

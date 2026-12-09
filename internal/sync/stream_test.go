@@ -104,3 +104,19 @@ func TestCapReaderStops(t *testing.T) {
 		t.Fatal("capReader did not stop")
 	}
 }
+
+func TestTempFilesNotSynced(t *testing.T) {
+	env := setupTestEnv(t)
+	writeFile(t, env.claudeDir, "projects/-p/.claude-sync-123", "partial")
+	writeFile(t, env.claudeDir, "projects/-p/s.jsonl", "{}\n")
+	files, err := GetLocalFiles(env.claudeDir, env.syncer.syncPaths(), env.syncer.isExcluded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := files["projects/-p/.claude-sync-123"]; ok {
+		t.Fatal("temp file listed for sync")
+	}
+	if _, ok := files["projects/-p/s.jsonl"]; !ok {
+		t.Fatal("session not listed")
+	}
+}

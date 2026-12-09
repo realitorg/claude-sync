@@ -192,11 +192,14 @@ func (s *Syncer) downloadFile(ctx context.Context, relativePath, remoteKey strin
 	return nil
 }
 
+// tempFilePrefix names download temp files; they are never synced.
+const tempFilePrefix = ".claude-sync-"
+
 // writeAtomic writes src to path through a temporary file in the same folder.
 // Transcripts can contain secrets echoed by tools: new files are user-only, an
 // existing file keeps its mode (an executable script stays executable).
 func writeAtomic(path string, src io.Reader, transform func([]byte) []byte, h hash.Hash) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".claude-sync-*")
+	tmp, err := os.CreateTemp(filepath.Dir(path), tempFilePrefix+"*")
 	if err != nil {
 		return fmt.Errorf("failed to write file: %w", err)
 	}

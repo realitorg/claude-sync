@@ -17,6 +17,10 @@ const (
 	ProviderWebDAV Provider = "webdav"
 )
 
+// MaxAttempts is how often a request is tried, so a network glitch does not
+// fail a long backup.
+const MaxAttempts = 10
+
 // MaxDownloadSizeMB caps a single downloaded object, in MB.
 const MaxDownloadSizeMB = 1024
 

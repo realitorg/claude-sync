@@ -272,8 +272,8 @@ func GetLocalFiles(claudeDir string, syncPaths []string, excludeFn ...func(strin
 					}
 					return nil
 				}
-				// Skip symlinks
-				if fi.Mode()&os.ModeSymlink != 0 {
+				// Skip symlinks and temp files of an interrupted download
+				if fi.Mode()&os.ModeSymlink != 0 || strings.HasPrefix(fi.Name(), tempFilePrefix) {
 					return nil
 				}
 				// Skip excluded files

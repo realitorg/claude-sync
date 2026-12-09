@@ -13,7 +13,7 @@ import (
 )
 
 func TestBackupRestoreRoundTrip(t *testing.T) {
-	env := setupTestEnv(t)
+	env := setupBackupEnv(t)
 	ctx := context.Background()
 	oldPart := backupPartSize
 	backupPartSize = 64 << 10
@@ -32,13 +32,13 @@ func TestBackupRestoreRoundTrip(t *testing.T) {
 		t.Fatalf("parts = %d, want several", info.Parts)
 	}
 
-	list, err := env.syncer.ListBackups(ctx)
+	list, err := env.syncer.ListBackups(ctx, BackupDevice())
 	if err != nil || len(list) != 1 || list[0].ID != info.ID || list[0].Parts != info.Parts {
 		t.Fatalf("ListBackups = %+v, %v", list, err)
 	}
 
 	dir := t.TempDir()
-	n, err := env.syncer.RestoreBackup(ctx, info.ID, dir)
+	n, err := env.syncer.RestoreBackup(ctx, BackupDevice(), info.ID, dir)
 	if err != nil {
 		t.Fatalf("RestoreBackup: %v", err)
 	}
@@ -53,13 +53,13 @@ func TestBackupRestoreRoundTrip(t *testing.T) {
 		t.Fatalf("CLAUDE.md = %q", got)
 	}
 
-	if _, err := env.syncer.RestoreBackup(ctx, "19990101-000000", t.TempDir()); err == nil {
+	if _, err := env.syncer.RestoreBackup(ctx, BackupDevice(), "19990101-000000", t.TempDir()); err == nil {
 		t.Fatal("restoring a missing backup should fail")
 	}
 }
 
 func TestPullIgnoresBackups(t *testing.T) {
-	env := setupTestEnv(t)
+	env := setupBackupEnv(t)
 	ctx := context.Background()
 	writeFile(t, env.claudeDir, "CLAUDE.md", "# rules")
 	if _, err := env.syncer.Backup(ctx, 7); err != nil {
@@ -74,7 +74,7 @@ func TestPullIgnoresBackups(t *testing.T) {
 }
 
 func TestBackupKeepsNewest(t *testing.T) {
-	env := setupTestEnv(t)
+	env := setupBackupEnv(t)
 	ctx := context.Background()
 	writeFile(t, env.claudeDir, "CLAUDE.md", "# rules")
 	t.Cleanup(func() { backupNow = time.Now })
@@ -86,7 +86,7 @@ func TestBackupKeepsNewest(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	list, err := env.syncer.ListBackups(ctx)
+	list, err := env.syncer.ListBackups(ctx, BackupDevice())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,9 +113,57 @@ func TestExtractArchiveRejectsTraversal(t *testing.T) {
 	}
 }
 
+func setupBackupEnv(t *testing.T) *testEnv {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	if err := os.MkdirAll(filepath.Join(home, ".claude-sync"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	return setupTestEnv(t)
+}
+
 func TestBackupDevice(t *testing.T) {
+	setupBackupEnv(t)
 	d := BackupDevice()
-	if d == "" || strings.ContainsAny(d, "/\\ ") {
+	if d == "" || strings.ContainsAny(d, "/\\ .") {
 		t.Fatalf("BackupDevice() = %q", d)
+	}
+	if err := os.WriteFile(filepath.Join(os.Getenv("HOME"), ".claude-sync", "device"), []byte("old-mac\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got := BackupDevice(); got != "old-mac" {
+		t.Fatalf("BackupDevice() = %q, want the stored name", got)
+	}
+}
+
+func TestIncompleteBackupIgnoredAndPruned(t *testing.T) {
+	env := setupBackupEnv(t)
+	ctx := context.Background()
+	writeFile(t, env.claudeDir, "CLAUDE.md", "# rules")
+	dev := BackupDevice()
+	leftover := backupDir(dev) + "20261201-090000/part-00001.age"
+	if err := env.store.Upload(ctx, leftover, strings.NewReader("partial")); err != nil {
+		t.Fatal(err)
+	}
+	if list, _ := env.syncer.ListBackups(ctx, dev); len(list) != 0 {
+		t.Fatalf("incomplete snapshot listed: %+v", list)
+	}
+	if _, err := env.syncer.RestoreBackup(ctx, dev, "20261201-090000", t.TempDir()); err == nil {
+		t.Fatal("restored an incomplete snapshot")
+	}
+	if _, err := env.syncer.Backup(ctx, 7); err != nil {
+		t.Fatal(err)
+	}
+	if objs, _ := env.store.List(ctx, leftover); len(objs) != 0 {
+		t.Fatal("leftover of an interrupted backup not pruned")
+	}
+	other := BackupPrefix + "other-pc/20261130-080000/"
+	_ = env.store.Upload(ctx, other+"part-00001.age", strings.NewReader("x"))
+	_ = env.store.Upload(ctx, other+"complete", strings.NewReader("x"))
+	all, _ := env.syncer.ListBackups(ctx, "")
+	if len(all) != 2 {
+		t.Fatalf("all devices: %+v", all)
 	}
 }

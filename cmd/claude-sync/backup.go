@@ -32,8 +32,9 @@ With automatic sync on, a session start runs it in the background once a day.
 Examples:
   claude-sync backup                         # back up now
   claude-sync backup --keep 14               # keep two weeks
-  claude-sync backup list                    # list this device's snapshots
-  claude-sync backup restore <id> --to DIR   # extract a snapshot into DIR`,
+  claude-sync backup list                    # snapshots of every device
+  claude-sync backup restore <id> --to DIR   # extract a snapshot into DIR
+  claude-sync backup restore <id> --to DIR --device old-mac`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if background {
@@ -81,11 +82,7 @@ func runBackup(keep int, daily bool) error {
 }
 
 func doBackup(keep int) (*sync.BackupInfo, error) {
-	cfg, err := config.Load()
-	if err != nil {
-		return nil, err
-	}
-	syncer, err := sync.NewSyncer(cfg, true)
+	syncer, err := loadSyncer()
 	if err != nil {
 		return nil, err
 	}
@@ -121,47 +118,59 @@ func startDetached(name string, args ...string) error {
 		return err
 	}
 	defer logFile.Close()
-	c := exec.Command(exe, args...)
-	c.Stdout, c.Stderr = logFile, logFile
-	detach(c)
-	if err := c.Start(); err != nil {
-		return err
+	var c *exec.Cmd
+	for _, breakaway := range []bool{true, false} {
+		c = exec.Command(exe, args...)
+		c.Stdout, c.Stderr = logFile, logFile
+		detach(c, breakaway)
+		if err = c.Start(); err == nil {
+			return c.Process.Release()
+		}
 	}
-	return c.Process.Release()
+	return err
 }
 
 func backupListCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "list",
-		Short: "List this device's snapshots, newest first",
+		Short: "List the snapshots of every device, newest first",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, err := config.Load()
+			syncer, err := loadSyncer()
 			if err != nil {
 				return err
 			}
-			syncer, err := sync.NewSyncer(cfg, true)
-			if err != nil {
-				return err
-			}
-			backups, err := syncer.ListBackups(context.Background())
+			backups, err := syncer.ListBackups(context.Background(), "")
 			if err != nil {
 				return err
 			}
 			if len(backups) == 0 {
-				fmt.Printf("No backup for %s yet\n", sync.BackupDevice())
+				fmt.Println("No backup yet")
 				return nil
 			}
+			this := sync.BackupDevice()
 			for _, b := range backups {
-				fmt.Printf("%s  %s  %s\n", b.ID, b.Time.Format("2006-01-02 15:04"), util.FormatSize(b.Size))
+				mark := ""
+				if b.Device == this {
+					mark = "  (this device)"
+				}
+				fmt.Printf("%s  %s  %s  %s%s\n", b.Device, b.ID, b.Time.Format("2006-01-02 15:04"), util.FormatSize(b.Size), mark)
 			}
 			return nil
 		},
 	}
 }
 
+func loadSyncer() (*sync.Syncer, error) {
+	cfg, err := config.Load()
+	if err != nil {
+		return nil, err
+	}
+	return sync.NewSyncer(cfg, true)
+}
+
 func backupRestoreCmd() *cobra.Command {
-	var to string
+	var to, device string
 	cmd := &cobra.Command{
 		Use:   "restore <id>",
 		Short: "Extract a snapshot into an empty folder",
@@ -173,15 +182,14 @@ func backupRestoreCmd() *cobra.Command {
 			if entries, err := os.ReadDir(to); err == nil && len(entries) > 0 {
 				return fmt.Errorf("%s is not empty", to)
 			}
-			cfg, err := config.Load()
+			if device == "" {
+				device = sync.BackupDevice()
+			}
+			syncer, err := loadSyncer()
 			if err != nil {
 				return err
 			}
-			syncer, err := sync.NewSyncer(cfg, true)
-			if err != nil {
-				return err
-			}
-			n, err := syncer.RestoreBackup(context.Background(), args[0], to)
+			n, err := syncer.RestoreBackup(context.Background(), device, args[0], to)
 			if err != nil {
 				return err
 			}
@@ -190,5 +198,6 @@ func backupRestoreCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&to, "to", "", "Folder to extract into (must be empty)")
+	cmd.Flags().StringVar(&device, "device", "", "Device the snapshot comes from (default: this one; see backup list)")
 	return cmd
 }

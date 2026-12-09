@@ -55,9 +55,11 @@ With automatic sync on, a session start also backs up everything synced, convers
 ```bash
 claude-sync backup                          # back up now
 claude-sync backup --keep 14                # keep two weeks
-claude-sync backup list                     # this device's snapshots
+claude-sync backup list                     # snapshots of every device
 claude-sync backup restore <id> --to DIR    # extract one into an empty folder
 ```
+
+On a replacement machine, restore the old device's snapshot with `--device <name>`, as `backup list` shows it. The device name is set once, from the hostname, in `~/.claude-sync/device`.
 
 Files are streamed, never loaded whole: a single file may be up to 1024 MB compressed (4096 MB uncompressed); a snapshot is cut into objects of 512 MB.
 

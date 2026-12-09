@@ -69,18 +69,17 @@ func readHookEvent() string {
 	if err != nil || fi.Mode()&os.ModeCharDevice != 0 {
 		return ""
 	}
-	ch := make(chan []byte, 1)
+	ch := make(chan string, 1)
 	go func() {
-		b, _ := io.ReadAll(io.LimitReader(os.Stdin, 1<<20))
-		ch <- b
-	}()
-	select {
-	case b := <-ch:
 		var in struct {
 			HookEventName string `json:"hook_event_name"`
 		}
-		_ = json.Unmarshal(b, &in)
-		return in.HookEventName
+		_ = json.NewDecoder(io.LimitReader(os.Stdin, 1<<20)).Decode(&in)
+		ch <- in.HookEventName
+	}()
+	select {
+	case event := <-ch:
+		return event
 	case <-time.After(500 * time.Millisecond):
 		return ""
 	}
@@ -101,9 +100,9 @@ func tracked(op string, cmd *cobra.Command) *cobra.Command {
 		if event == "Stop" {
 			var msg string
 			if last := loadOp(op); last != nil && !last.OK {
-				msg = fmt.Sprintf("claude-sync: ⚠ last %s failed %s: %s", op, ago(last.At), last.Error)
+				msg = fmt.Sprintf("claude-sync: ⚠ last %s failed %s: %s", op, ago(last.At), short(last.Error))
 			}
-			if err := startDetached(op, op, "--quiet"); err != nil {
+			if err := startDetached(op, op, "--quiet", "--wait"); err != nil {
 				msg = fmt.Sprintf("claude-sync: ⚠ %s not started: %v", op, err)
 			}
 			emitHookMessage(msg)
@@ -130,7 +129,13 @@ func tracked(op string, cmd *cobra.Command) *cobra.Command {
 	return cmd
 }
 
+// maxMessageLen keeps the hook message to one readable line.
+const maxMessageLen = 300
+
 func emitHookMessage(msg string) {
+	if r := []rune(msg); len(r) > maxMessageLen {
+		msg = string(r[:maxMessageLen-1]) + "…"
+	}
 	if msg != "" {
 		_ = json.NewEncoder(os.Stdout).Encode(map[string]string{"systemMessage": msg})
 	}
@@ -142,14 +147,14 @@ func sessionStartMessage(skipped bool, pullErr error) string {
 	var parts []string
 	switch {
 	case pullErr != nil:
-		parts = append(parts, "⚠ pull failed: "+pullErr.Error())
+		parts = append(parts, "⚠ pull failed: "+short(pullErr.Error()))
 	case skipped:
 		parts = append(parts, "sync already running")
 	case opDetail != "":
 		parts = append(parts, opDetail)
 	}
 	if push := loadOp("push"); push != nil && !push.OK {
-		parts = append(parts, fmt.Sprintf("⚠ last push failed %s: %s", ago(push.At), push.Error))
+		parts = append(parts, fmt.Sprintf("⚠ last push failed %s: %s", ago(push.At), short(push.Error)))
 	}
 
 	backup := loadOp("backup")
@@ -163,7 +168,7 @@ func sessionStartMessage(skipped bool, pullErr error) string {
 			parts = append(parts, "backup started")
 		}
 	case !backup.OK:
-		parts = append(parts, fmt.Sprintf("⚠ last backup failed %s: %s", ago(backup.At), backup.Error))
+		parts = append(parts, fmt.Sprintf("⚠ last backup failed %s: %s", ago(backup.At), short(backup.Error)))
 	default:
 		parts = append(parts, "backup "+ago(backup.At))
 	}
@@ -204,4 +209,13 @@ func syncSummary(n int, verb, none string) string {
 	default:
 		return fmt.Sprintf("%s %d files", verb, n)
 	}
+}
+
+// short keeps the end of an error, where the cause is.
+func short(err string) string {
+	const max = 120
+	if r := []rune(err); len(r) > max {
+		return "…" + string(r[len(r)-max+1:])
+	}
+	return err
 }

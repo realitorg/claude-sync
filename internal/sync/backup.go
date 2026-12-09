@@ -11,11 +11,16 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/tawanorg/claude-sync/internal/config"
 )
 
 // BackupPrefix holds the snapshots, one folder per device:
-// _backups/<device>/<id>/part-00001.age, ... Push, pull and diff ignore it.
+// _backups/<device>/<id>/part-00001.age, ..., then a "complete" marker once
+// every part is uploaded. Push, pull and diff ignore it.
 const BackupPrefix = "_backups/"
+
+const backupComplete = "complete"
 
 // backupIDLayout names a snapshot after its local start time.
 const backupIDLayout = "20060102-150405"
@@ -29,20 +34,30 @@ var backupNow = time.Now
 
 // BackupInfo describes a snapshot stored remotely.
 type BackupInfo struct {
-	ID    string
-	Time  time.Time
-	Parts int
-	Size  int64
+	Device string
+	ID     string
+	Time   time.Time
+	Parts  int
+	Size   int64
 }
 
-// BackupDevice names this machine's backup folder.
+// BackupDevice names this machine's backup folder. It is derived from the
+// hostname once, then kept in ~/.claude-sync/device so it never drifts.
 func BackupDevice() string {
-	name, err := os.Hostname()
-	if err != nil || name == "" {
-		return "unknown"
+	path := filepath.Join(config.ConfigDirPath(), "device")
+	if data, err := os.ReadFile(path); err == nil {
+		if name := strings.TrimSpace(string(data)); name != "" {
+			return name
+		}
 	}
-	name = strings.TrimSuffix(strings.ToLower(name), ".local")
-	return strings.NewReplacer("/", "-", "\\", "-", " ", "-").Replace(name)
+	name, _ := os.Hostname()
+	name, _, _ = strings.Cut(strings.ToLower(name), ".")
+	name = strings.NewReplacer("/", "-", "\\", "-", " ", "-").Replace(name)
+	if name == "" {
+		name = "unknown"
+	}
+	_ = os.WriteFile(path, []byte(name+"\n"), 0600)
+	return name
 }
 
 func backupDir(device string) string { return BackupPrefix + device + "/" }
@@ -76,7 +91,15 @@ func (s *Syncer) Backup(ctx context.Context, keep int) (*BackupInfo, error) {
 		if err := aw.Close(); err != nil {
 			return err
 		}
-		return parts.Close()
+		if err := parts.Close(); err != nil {
+			return err
+		}
+		marker := parts.prefix + backupComplete
+		if err := s.storage.Upload(ctx, marker, strings.NewReader(info.ID)); err != nil {
+			return err
+		}
+		parts.keys = append(parts.keys, marker)
+		return nil
 	}()
 	if err != nil {
 		parts.abort()
@@ -85,7 +108,8 @@ func (s *Syncer) Backup(ctx context.Context, keep int) (*BackupInfo, error) {
 		}
 		return nil, err
 	}
-	info.Parts = len(parts.keys)
+	info.Parts = len(parts.keys) - 1
+	info.Device = device
 	info.Size = parts.total
 
 	if err := s.pruneBackups(ctx, device, keep); err != nil {
@@ -217,75 +241,116 @@ func (p *partWriter) abort() {
 	}
 }
 
-// ListBackups returns this device's snapshots, newest first.
-func (s *Syncer) ListBackups(ctx context.Context) ([]BackupInfo, error) {
-	return s.listBackups(ctx, BackupDevice())
+// ListBackups returns the complete snapshots of device, or of every device
+// when device is empty, newest first.
+func (s *Syncer) ListBackups(ctx context.Context, device string) ([]BackupInfo, error) {
+	all, err := s.scanBackups(ctx, device)
+	if err != nil {
+		return nil, err
+	}
+	var backups []BackupInfo
+	for _, b := range all {
+		if b.complete {
+			backups = append(backups, b.BackupInfo)
+		}
+	}
+	return backups, nil
 }
 
-func (s *Syncer) listBackups(ctx context.Context, device string) ([]BackupInfo, error) {
-	prefix := backupDir(device)
+type scannedBackup struct {
+	BackupInfo
+	complete bool
+	keys     []string
+}
+
+func (s *Syncer) scanBackups(ctx context.Context, device string) ([]scannedBackup, error) {
+	prefix := BackupPrefix
+	if device != "" {
+		prefix = backupDir(device)
+	}
 	objects, err := s.storage.List(ctx, prefix)
 	if err != nil {
 		return nil, err
 	}
-	byID := map[string]*BackupInfo{}
+	byID := map[string]*scannedBackup{}
 	for _, obj := range objects {
-		id, _, ok := strings.Cut(strings.TrimPrefix(obj.Key, prefix), "/")
-		if !ok {
+		parts := strings.Split(strings.TrimPrefix(obj.Key, BackupPrefix), "/")
+		if len(parts) != 3 {
 			continue
 		}
-		b := byID[id]
+		dev, id, name := parts[0], parts[1], parts[2]
+		b := byID[dev+"/"+id]
 		if b == nil {
 			t, _ := time.ParseInLocation(backupIDLayout, id, time.Local)
-			b = &BackupInfo{ID: id, Time: t}
-			byID[id] = b
+			b = &scannedBackup{BackupInfo: BackupInfo{Device: dev, ID: id, Time: t}}
+			byID[dev+"/"+id] = b
+		}
+		b.keys = append(b.keys, obj.Key)
+		if name == backupComplete {
+			b.complete = true
+			continue
 		}
 		b.Parts++
 		b.Size += obj.Size
 	}
-	backups := make([]BackupInfo, 0, len(byID))
+	backups := make([]scannedBackup, 0, len(byID))
 	for _, b := range byID {
 		backups = append(backups, *b)
 	}
-	sort.Slice(backups, func(i, j int) bool { return backups[i].ID > backups[j].ID })
+	sort.Slice(backups, func(i, j int) bool {
+		if backups[i].Device != backups[j].Device {
+			return backups[i].Device < backups[j].Device
+		}
+		return backups[i].ID > backups[j].ID
+	})
 	return backups, nil
 }
 
+// pruneBackups keeps the newest keep complete snapshots of device and drops
+// the leftovers of interrupted ones. It runs under the backup lock, so no
+// snapshot of this device is being written.
 func (s *Syncer) pruneBackups(ctx context.Context, device string, keep int) error {
 	if keep < 1 {
 		keep = 1
 	}
-	backups, err := s.listBackups(ctx, device)
-	if err != nil || len(backups) <= keep {
+	all, err := s.scanBackups(ctx, device)
+	if err != nil {
 		return err
 	}
 	var keys []string
-	for _, b := range backups[keep:] {
-		objects, err := s.storage.List(ctx, backupDir(device)+b.ID+"/")
-		if err != nil {
-			return err
+	kept := 0
+	for _, b := range all {
+		if b.complete && kept < keep {
+			kept++
+			continue
 		}
-		for _, obj := range objects {
-			keys = append(keys, obj.Key)
-		}
+		keys = append(keys, b.keys...)
+	}
+	if len(keys) == 0 {
+		return nil
 	}
 	return s.storage.DeleteBatch(ctx, keys)
 }
 
-// RestoreBackup extracts this device's snapshot id into dir and returns the
+// RestoreBackup extracts snapshot id of device into dir and returns the
 // number of files. It never writes outside dir.
-func (s *Syncer) RestoreBackup(ctx context.Context, id, dir string) (int, error) {
-	prefix := backupDir(BackupDevice()) + id + "/"
-	objects, err := s.storage.List(ctx, prefix)
+func (s *Syncer) RestoreBackup(ctx context.Context, device, id, dir string) (int, error) {
+	all, err := s.scanBackups(ctx, device)
 	if err != nil {
 		return 0, err
 	}
-	if len(objects) == 0 {
-		return 0, fmt.Errorf("backup %s not found", id)
+	var keys []string
+	for _, b := range all {
+		if b.ID == id && b.complete {
+			for _, k := range b.keys {
+				if !strings.HasSuffix(k, "/"+backupComplete) {
+					keys = append(keys, k)
+				}
+			}
+		}
 	}
-	keys := make([]string, 0, len(objects))
-	for _, obj := range objects {
-		keys = append(keys, obj.Key)
+	if len(keys) == 0 {
+		return 0, fmt.Errorf("no complete backup %s for %s", id, device)
 	}
 	sort.Strings(keys)
 

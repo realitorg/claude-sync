@@ -40,6 +40,7 @@ func New(cfg *storage.StorageConfig) (storage.Storage, error) {
 			"",
 		)),
 		config.WithRegion("auto"),
+		config.WithRetryMaxAttempts(storage.MaxAttempts),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load AWS config: %w", err)

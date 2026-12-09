@@ -108,7 +108,7 @@ func TestAcquireSyncLockLivePIDHeld(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Skip("sleep unavailable")
 	}
-	defer func() { cmd.Process.Kill(); cmd.Wait() }()
+	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
 	path := filepath.Join(dir, "sync.lock")
 	if err := os.WriteFile(path, []byte(fmt.Sprintf("%d\n", cmd.Process.Pid)), 0600); err != nil {
 		t.Fatal(err)

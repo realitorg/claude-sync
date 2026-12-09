@@ -29,8 +29,8 @@ func acquireLock(name string) (func(), error) {
 	for attempt := 0; attempt < 2; attempt++ {
 		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 		if err == nil {
-			fmt.Fprintf(f, "%d\n", os.Getpid())
-			f.Close()
+			_, _ = fmt.Fprintf(f, "%d\n", os.Getpid())
+			_ = f.Close()
 			stop := make(chan struct{})
 			go func() {
 				t := time.NewTicker(lockHeartbeat)
@@ -45,7 +45,7 @@ func acquireLock(name string) (func(), error) {
 				}
 			}()
 			var once gosync.Once
-			return func() { once.Do(func() { close(stop); os.Remove(path) }) }, nil
+			return func() { once.Do(func() { close(stop); _ = os.Remove(path) }) }, nil
 		}
 		if !os.IsExist(err) {
 			return nil, err
@@ -53,7 +53,7 @@ func acquireLock(name string) (func(), error) {
 		if !lockStale(path) {
 			return nil, errSyncRunning
 		}
-		os.Remove(path)
+		_ = os.Remove(path)
 	}
 	return nil, errSyncRunning
 }

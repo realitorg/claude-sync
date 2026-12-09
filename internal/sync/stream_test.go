@@ -76,7 +76,7 @@ func TestDecodeLegacyUncompressed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer closeFn()
+	defer func() { _ = closeFn() }()
 	got, _ := io.ReadAll(r)
 	if string(got) != "plain old object" {
 		t.Fatalf("got %q", got)

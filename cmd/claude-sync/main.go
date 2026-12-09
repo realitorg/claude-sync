@@ -1978,7 +1978,7 @@ Updating is done by the package manager: npm i -g @realitorg/claude-sync`,
 			if err != nil {
 				return fmt.Errorf("failed to check for updates: %w", err)
 			}
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 			if resp.StatusCode != http.StatusOK {
 				return fmt.Errorf("failed to check for updates: HTTP %d", resp.StatusCode)
 			}
@@ -1999,37 +1999,6 @@ Updating is done by the package manager: npm i -g @realitorg/claude-sync`,
 			return nil
 		},
 	}
-}
-
-// maxBinarySize is the maximum allowed size for update binary downloads (200MB).
-// This prevents downloading excessively large files during update.
-const maxBinarySize = 200 * 1024 * 1024
-
-func replaceBinary(execPath string, newBinary []byte) error {
-	// Write to a temporary file first
-	tmpPath := execPath + ".new"
-	if err := os.WriteFile(tmpPath, newBinary, 0755); err != nil {
-		return fmt.Errorf("failed to write new binary: %w", err)
-	}
-
-	// Backup current binary
-	backupPath := execPath + ".old"
-	if err := os.Rename(execPath, backupPath); err != nil {
-		_ = os.Remove(tmpPath)
-		return fmt.Errorf("failed to backup current binary: %w", err)
-	}
-
-	// Move new binary into place
-	if err := os.Rename(tmpPath, execPath); err != nil {
-		// Try to restore backup (ignore error, we're already failing)
-		_ = os.Rename(backupPath, execPath)
-		return fmt.Errorf("failed to install new binary: %w", err)
-	}
-
-	// Remove backup
-	_ = os.Remove(backupPath)
-
-	return nil
 }
 
 // verifyKeyMatchesRemote checks if the encryption key can decrypt existing remote files.

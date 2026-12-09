@@ -102,7 +102,7 @@ func (s *Syncer) Backup(ctx context.Context, keep int) (*BackupInfo, error) {
 		return nil
 	}()
 	if err != nil {
-		parts.abort()
+		_ = parts.abort()
 		if len(parts.keys) > 0 {
 			_ = s.storage.DeleteBatch(context.Background(), parts.keys)
 		}
@@ -233,12 +233,15 @@ func (p *partWriter) Close() error {
 	return p.finishPart()
 }
 
-func (p *partWriter) abort() {
-	if p.pw != nil {
-		_ = p.pw.CloseWithError(fmt.Errorf("backup aborted"))
-		<-p.done
-		p.pw = nil
+// abort stops the part being uploaded and returns its upload error.
+func (p *partWriter) abort() error {
+	if p.pw == nil {
+		return nil
 	}
+	_ = p.pw.CloseWithError(fmt.Errorf("backup aborted"))
+	err := <-p.done
+	p.pw = nil
+	return err
 }
 
 // ListBackups returns the complete snapshots of device, or of every device

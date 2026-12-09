@@ -118,7 +118,7 @@ func startDetached(name string, args ...string) error {
 	if err != nil {
 		return err
 	}
-	defer logFile.Close()
+	defer func() { _ = logFile.Close() }()
 	var c *exec.Cmd
 	for _, breakaway := range []bool{true, false} {
 		c = exec.Command(exe, args...)

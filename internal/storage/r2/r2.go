@@ -60,6 +60,7 @@ func New(cfg *storage.StorageConfig) (storage.Storage, error) {
 
 // Upload streams r to the given key, in parts when it is large
 func (c *Client) Upload(ctx context.Context, key string, r io.Reader) error {
+	//nolint:staticcheck // kept until the move to feature/s3/transfermanager
 	_, err := manager.NewUploader(c.client, func(u *manager.Uploader) {
 		u.PartSize = 16 << 20
 	}).Upload(ctx, &s3.PutObjectInput{

@@ -98,10 +98,7 @@ func tracked(op string, cmd *cobra.Command) *cobra.Command {
 			event = readHookEvent()
 		}
 		if event == "Stop" {
-			var msg string
-			if last := loadOp(op); last != nil && !last.OK {
-				msg = fmt.Sprintf("claude-sync: ⚠ last %s failed %s: %s", op, ago(last.At), short(last.Error))
-			}
+			msg := stopMessage(op, loadOp(op))
 			if err := startDetached(op, op, "--quiet", "--wait"); err != nil {
 				msg = fmt.Sprintf("claude-sync: ⚠ %s not started: %v", op, err)
 			}
@@ -151,7 +148,7 @@ func sessionStartMessage(skipped bool, pullErr error) string {
 	case skipped:
 		parts = append(parts, "sync already running")
 	case opDetail != "":
-		parts = append(parts, opDetail)
+		parts = append(parts, "✓ "+opDetail)
 	}
 	if push := loadOp("push"); push != nil && !push.OK {
 		parts = append(parts, fmt.Sprintf("⚠ last push failed %s: %s", ago(push.At), short(push.Error)))
@@ -173,6 +170,20 @@ func sessionStartMessage(skipped bool, pullErr error) string {
 		parts = append(parts, "backup "+ago(backup.At))
 	}
 	return "claude-sync: " + strings.Join(parts, " · ")
+}
+
+// stopMessage confirms the push started at each stop, with the outcome of
+// the previous one.
+func stopMessage(op string, last *opStatus) string {
+	msg := "claude-sync: ↑ " + op + " started"
+	switch {
+	case last == nil:
+	case !last.OK:
+		msg += fmt.Sprintf(" · ⚠ last %s failed %s: %s", op, ago(last.At), short(last.Error))
+	default:
+		msg += fmt.Sprintf(" · last ✓ %s, %s", last.Detail, ago(last.At))
+	}
+	return msg
 }
 
 // backupDue is true a day after the last backup, or an hour after a failed one.

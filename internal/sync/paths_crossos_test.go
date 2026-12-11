@@ -431,3 +431,23 @@ func TestTrailingBackslashKeptOnPosixRoot(t *testing.T) {
 		t.Errorf(`the odd\ directory was not matched: %s`, got)
 	}
 }
+
+func TestWindowsDriveLetterCaseIgnored(t *testing.T) {
+	m := mapperFor(t, winHome, "D:/perso")
+
+	if got := m.NormalizeRelPath("projects/d--perso-app/x.jsonl"); got != "projects/${WORK}-app/x.jsonl" {
+		t.Errorf("lowercase key = %q", got)
+	}
+	if got := m.NormalizeRelPath("projects/D--perso/x.jsonl"); got != "projects/${WORK}/x.jsonl" {
+		t.Errorf("uppercase key = %q", got)
+	}
+	if got := m.NormalizeRelPath("projects/d--personal/x.jsonl"); got != "projects/d--personal/x.jsonl" {
+		t.Errorf("longer name must not match: %q", got)
+	}
+
+	in := `{"cwd":"d:\\perso\\app"}` + "\n" + `{"cwd":"D:\\perso\\app"}` + "\n"
+	want := `{"cwd":"${WORK}/app"}` + "\n" + `{"cwd":"${WORK}/app"}` + "\n"
+	if got := string(m.NormalizeContent(sessionFile, []byte(in))); got != want {
+		t.Errorf("content = %q, want %q", got, want)
+	}
+}

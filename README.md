@@ -98,7 +98,7 @@ where.exe claude-sync                 # a single entry expected
 ```
 
 - `pnpm setup` writes the user `PATH`: a line in the PowerShell profile is not enough for the hooks.
-- `path_map` takes the drive path with forward slashes: `"D:/workspace": WORKSPACE`.
+- `path_map` takes the drive path with forward slashes: `claude-sync map add D:/workspace WORKSPACE` writes it that way.
 - Hooks and shell scripts run through Git Bash: keep `settings.json` commands POSIX (`~/...` paths, no `.exe`, no PowerShell syntax) so the same file works on every device.
 
 ## Daily use
@@ -118,13 +118,16 @@ claude-sync rebuild-history   # rebuild ~/.claude/history.jsonl from the session
 `~/.claude-sync/config.yaml` holds the storage credentials: keep it out of any repository.
 
 - `exclude`: paths under `~/.claude` that never sync
-- `path_map`: folders that live at different places on each device, mapped to a shared name so sessions resume everywhere. The home directory is mapped automatically.
+- `path_map`: folders that live at different places on each device, mapped to a shared name so sessions and memory follow you. The home directory is mapped automatically. Manage it with `claude-sync map`:
 
-```yaml
-path_map:
-  "~/workspace": WORKSPACE     # macOS
-# "D:/workspace": WORKSPACE    # Windows
+```bash
+claude-sync map                              # mappings here, names used remotely
+claude-sync map add ~/workspace WORKSPACE    # macOS
+claude-sync map add D:/perso WORKSPACE       # Windows: same name, other folder
+claude-sync map remove WORKSPACE
 ```
+
+`map add` saves the mapping, moves the sessions this device already pushed under the shared name, then pulls. A pull that meets a name not mapped on this device skips those files and says which `map add` to run. Map only folders with the same role: an employer workspace keeps its own name, or none.
 
 ## Security
 

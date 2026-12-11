@@ -71,6 +71,7 @@ func main() {
 		mcpCmd(),
 		autoCmd(),
 		pathsCmd(),
+		mapCmd(),
 	)
 
 	if err := rootCmd.Execute(); err != nil {
@@ -1219,6 +1220,9 @@ Examples:
 				return err
 			}
 			opDetail = syncSummary(len(result.Downloaded), "pulled", "up to date")
+			if note := unmappedNote(result.Unmapped); note != "" {
+				opDetail += " · ⚠ " + note
+			}
 			if len(result.Errors) > 0 {
 				opWarning = fmt.Errorf("%d files failed, first: %v", len(result.Errors), result.Errors[0])
 			}
@@ -1259,6 +1263,9 @@ Examples:
 							fmt.Printf("  %s•%s %v\n", colorYellow, colorReset, e)
 						}
 					}
+				}
+				if note := unmappedNote(result.Unmapped); note != "" {
+					fmt.Printf("%s!%s %s\n", colorYellow, colorReset, note)
 				}
 			}
 

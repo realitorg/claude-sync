@@ -298,3 +298,62 @@ func TestMigratePaths(t *testing.T) {
 		t.Errorf("second migrate should migrate nothing, got %v", result2.Migrated)
 	}
 }
+
+func TestPullCountsUnmappedTokens(t *testing.T) {
+	syncerA, store, claudeDirA := testSyncer(t)
+	syncerA.paths = mustMapper(t, "/Users/alice", map[string]string{"/Users/alice/workspace": "WORKSPACE"})
+	sessDir := filepath.Join(claudeDirA, "projects", "-Users-alice-workspace-app")
+	if err := os.MkdirAll(sessDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"a.jsonl", "b.jsonl"} {
+		if err := os.WriteFile(filepath.Join(sessDir, name), []byte("{}\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := syncerA.Push(context.Background()); err != nil {
+		t.Fatalf("push: %v", err)
+	}
+
+	tmpB := t.TempDir()
+	stateB, err := LoadStateFromDir(tmpB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	syncerB := NewSyncerWith(syncerA.cfg, store, syncerA.encryptor, stateB, filepath.Join(tmpB, ".claude"), true)
+	syncerB.paths = mustMapper(t, "/Users/bob", nil)
+
+	result, err := syncerB.Pull(context.Background())
+	if err != nil {
+		t.Fatalf("pull: %v", err)
+	}
+	if len(result.Errors) > 0 {
+		t.Fatalf("pull errors: %v", result.Errors)
+	}
+	if result.Unmapped["WORKSPACE"] != 2 {
+		t.Errorf("Unmapped = %v, want WORKSPACE: 2", result.Unmapped)
+	}
+
+	tokens, err := syncerB.RemoteTokens(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tokens["WORKSPACE"] != 2 {
+		t.Errorf("RemoteTokens = %v", tokens)
+	}
+}
+
+func TestKeyToken(t *testing.T) {
+	cases := map[string]string{
+		"projects/${WORKSPACE}-app/x.jsonl.age": "WORKSPACE",
+		"projects/${HOME}/memory/a.md.age":      "HOME",
+		"projects/-Users-x/a.age":               "",
+		"settings.json.age":                     "",
+	}
+	for key, want := range cases {
+		got, _ := KeyToken(key)
+		if got != want {
+			t.Errorf("KeyToken(%q) = %q, want %q", key, got, want)
+		}
+	}
+}

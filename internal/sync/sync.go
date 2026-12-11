@@ -59,6 +59,9 @@ type SyncResult struct {
 	Deleted    []string
 	Conflicts  []string
 	Errors     []error
+	// Unmapped counts remote files skipped on pull, per path_map token this
+	// device does not define.
+	Unmapped map[string]int
 }
 
 type ProgressEvent struct {
@@ -300,8 +303,12 @@ func (s *Syncer) Pull(ctx context.Context) (*SyncResult, error) {
 	// Build remote file map
 	remoteFiles, skipped := s.buildRemoteMap(remoteObjects)
 	for _, key := range skipped {
-		result.Errors = append(result.Errors,
-			fmt.Errorf("%s: unknown path token; add the matching path_map entry on this device", key))
+		if token, ok := KeyToken(key); ok {
+			if result.Unmapped == nil {
+				result.Unmapped = make(map[string]int)
+			}
+			result.Unmapped[token]++
+		}
 	}
 
 	// Get current local files

@@ -130,6 +130,10 @@ func NewPathMapper(homeDir string, userMap map[string]string) (*PathMapper, erro
 			// text and tool output, and rewriting a device's own prose is worse
 			// than leaving one uncommon spelling unmapped.
 			root := regexp.QuoteMeta(renderLocalPath(localPath, kind))
+			if windows {
+				// NTFS ignores case and Claude Code writes both "D:\\" and "d:\\".
+				root = `(?i:` + root + `)`
+			}
 			tail := `((?:` + separatorPattern(kind, mp.windows) + pathSegment + `)*)`
 			// Boundary-aware: only replace the path when it is not followed by a
 			// name character, so /Users/merv never matches inside /Users/mervynlally.
@@ -282,11 +286,28 @@ func (m *PathMapper) NormalizeRelPath(relPath string) string {
 		return relPath
 	}
 	for _, mp := range m.mappings {
-		if seg == mp.encLocal || strings.HasPrefix(seg, mp.encLocal+"-") {
+		if mp.ownsSegment(seg) {
 			return "projects/" + pathToken(mp.name) + seg[len(mp.encLocal):] + rest
 		}
 	}
 	return relPath
+}
+
+// ownsSegment reports whether a project directory name lies under this
+// mapping. A Windows mapping ignores case: Claude Code names the same folder
+// "D--perso" or "d--perso" depending on how the drive letter was typed.
+func (mp *pathMapping) ownsSegment(seg string) bool {
+	if len(seg) < len(mp.encLocal) {
+		return false
+	}
+	head, tail := seg[:len(mp.encLocal)], seg[len(mp.encLocal):]
+	if tail != "" && tail[0] != '-' {
+		return false
+	}
+	if mp.windows {
+		return strings.EqualFold(head, mp.encLocal)
+	}
+	return head == mp.encLocal
 }
 
 // ResolveRelPath rewrites a portable remote path back to a local relative
@@ -357,7 +378,7 @@ func (mp *pathMapping) normalize(data []byte, kind pathContentKind) []byte {
 
 		// Every match replaced one literal root with a token, so each pass makes
 		// progress and a pass that matches nothing ends the loop.
-		if !bytes.Contains(data, root) {
+		if !mp.windows && !bytes.Contains(data, root) {
 			return data
 		}
 	}
@@ -430,4 +451,24 @@ func IsPortableContentPath(relPath string) bool {
 		return true
 	}
 	return false
+}
+
+// KeyToken returns the path_map token name of a remote project key, such as
+// WORKSPACE for "projects/${WORKSPACE}-app/x.jsonl.age".
+func KeyToken(key string) (string, bool) {
+	seg, _, ok := splitProjectsPath(key)
+	if !ok || !strings.HasPrefix(seg, tokenPrefix) {
+		return "", false
+	}
+	end := strings.IndexByte(seg, '}')
+	if end < 0 {
+		return "", false
+	}
+	return seg[len(tokenPrefix):end], true
+}
+
+// ValidatePathMap checks a path_map without building the device mapper.
+func ValidatePathMap(userMap map[string]string) error {
+	_, err := NewPathMapper("", userMap)
+	return err
 }

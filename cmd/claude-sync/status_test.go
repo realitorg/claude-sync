@@ -79,3 +79,27 @@ func TestAgoAndSummary(t *testing.T) {
 		t.Errorf("summary = %q", got)
 	}
 }
+
+func TestStopMessage(t *testing.T) {
+	if got := stopMessage("push", nil); got != "claude-sync: ↑ push started" {
+		t.Errorf("no history: %q", got)
+	}
+	ok := &opStatus{At: time.Now(), OK: true, Detail: "uploaded 3 files"}
+	if got := stopMessage("push", ok); !strings.Contains(got, "last ✓ uploaded 3 files, just now") {
+		t.Errorf("success: %q", got)
+	}
+	failed := &opStatus{At: time.Now(), Error: "network down"}
+	if got := stopMessage("push", failed); !strings.Contains(got, "⚠ last push failed just now: network down") {
+		t.Errorf("failure: %q", got)
+	}
+}
+
+func TestUnmappedNote(t *testing.T) {
+	got := unmappedNote(map[string]int{"WORKSPACE": 12})
+	if got != "12 files under WORKSPACE skipped (claude-sync map add <folder> WORKSPACE)" {
+		t.Errorf("note = %q", got)
+	}
+	if unmappedNote(nil) != "" {
+		t.Error("empty map should give no note")
+	}
+}

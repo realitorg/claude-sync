@@ -117,7 +117,7 @@ func tracked(op string, cmd *cobra.Command) *cobra.Command {
 			return err
 		}
 		if event == "SessionStart" {
-			emitHookMessage(sessionStartMessage(opSkipped, err))
+			emitSessionStart(os.Stdout, sessionStartMessage(opSkipped, err))
 		} else if err != nil {
 			emitHookMessage(fmt.Sprintf("claude-sync: ⚠ %s failed: %v", op, err))
 		}
@@ -136,6 +136,26 @@ func emitHookMessage(msg string) {
 	if msg != "" {
 		_ = json.NewEncoder(os.Stdout).Encode(map[string]string{"systemMessage": msg})
 	}
+}
+
+// recallContext tells Claude where the sessions of every device and folder
+// are, so "remember what we discussed" works from any session.
+const recallContext = "claude-sync keeps the sessions of every device and folder in ~/.claude/projects/*/*.jsonl (one JSON message per line). " +
+	"To recall an earlier discussion, search there across all folders, newest first, then read the user and assistant messages of the matching file."
+
+// emitSessionStart prints the status line for the user and the recall hint
+// for Claude.
+func emitSessionStart(w io.Writer, msg string) {
+	if r := []rune(msg); len(r) > maxMessageLen {
+		msg = string(r[:maxMessageLen-1]) + "…"
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"systemMessage": msg,
+		"hookSpecificOutput": map[string]string{
+			"hookEventName":     "SessionStart",
+			"additionalContext": recallContext,
+		},
+	})
 }
 
 // sessionStartMessage sums up the sync and backup state in one line, starting

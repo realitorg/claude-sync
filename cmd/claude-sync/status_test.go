@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -101,5 +103,24 @@ func TestUnmappedNote(t *testing.T) {
 	}
 	if unmappedNote(nil) != "" {
 		t.Error("empty map should give no note")
+	}
+}
+
+func TestEmitSessionStart(t *testing.T) {
+	var buf bytes.Buffer
+	emitSessionStart(&buf, "claude-sync: ✓ up to date")
+	var out struct {
+		SystemMessage      string `json:"systemMessage"`
+		HookSpecificOutput struct {
+			HookEventName     string `json:"hookEventName"`
+			AdditionalContext string `json:"additionalContext"`
+		} `json:"hookSpecificOutput"`
+	}
+	if err := json.Unmarshal(buf.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.SystemMessage != "claude-sync: ✓ up to date" || out.HookSpecificOutput.HookEventName != "SessionStart" ||
+		!strings.Contains(out.HookSpecificOutput.AdditionalContext, "~/.claude/projects/*/*.jsonl") {
+		t.Errorf("output = %s", buf.String())
 	}
 }

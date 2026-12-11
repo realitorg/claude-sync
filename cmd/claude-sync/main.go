@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/AlecAivazis/survey/v2"
@@ -1033,6 +1034,7 @@ func pushCmd() *cobra.Command {
 				return err
 			}
 
+			var progressShown atomic.Bool
 			if !quiet {
 				syncer.SetProgressFunc(func(event sync.ProgressEvent) {
 					if event.Error != nil {
@@ -1042,9 +1044,7 @@ func pushCmd() *cobra.Command {
 
 					switch event.Action {
 					case "scan":
-						if event.Complete {
-							fmt.Printf("\r%s✓%s No changes to push\n", colorGreen, colorReset)
-						} else {
+						if !event.Complete {
 							fmt.Printf("%s⋯%s %s\n", colorDim, colorReset, event.Path)
 						}
 					case "upload":
@@ -1054,6 +1054,7 @@ func pushCmd() *cobra.Command {
 							// Clear line and show progress
 							progress := fmt.Sprintf("[%d/%d]", event.Current, event.Total)
 							shortPath := util.TruncatePath(event.Path, 50)
+							progressShown.Store(true)
 							fmt.Printf("\r%s↑%s %s%s%s %s (%s)%s",
 								colorCyan, colorReset,
 								colorDim, progress, colorReset,
@@ -1082,13 +1083,15 @@ func pushCmd() *cobra.Command {
 			}
 
 			if !quiet {
-				fmt.Println() // Clear the progress line
+				if progressShown.Load() {
+					fmt.Println() // End the progress line
+				}
 
-				if len(result.Uploaded) == 0 && len(result.Deleted) == 0 && len(result.Errors) == 0 {
-					// Already printed "No changes"
-				} else {
-					// Summary
-					var parts []string
+				{
+					parts := []string{}
+					if len(result.Uploaded) == 0 && len(result.Deleted) == 0 && len(result.Errors) == 0 {
+						parts = append(parts, "nothing to push")
+					}
 					if len(result.Uploaded) > 0 {
 						parts = append(parts, fmt.Sprintf("%s%d uploaded%s", colorGreen, len(result.Uploaded), colorReset))
 					}
@@ -1098,9 +1101,11 @@ func pushCmd() *cobra.Command {
 					if len(result.Errors) > 0 {
 						parts = append(parts, fmt.Sprintf("%s%d failed%s", colorYellow, len(result.Errors), colorReset))
 					}
-					if len(parts) > 0 {
-						fmt.Printf("%s✓%s Push complete: %s\n", colorGreen, colorReset, strings.Join(parts, ", "))
+					mark := colorGreen + "✓"
+					if len(result.Errors) > 0 {
+						mark = colorYellow + "⚠"
 					}
+					fmt.Printf("%s%s Push complete: %s\n", mark, colorReset, strings.Join(parts, ", "))
 
 					if len(result.Errors) > 0 {
 						fmt.Printf("\n%sErrors:%s\n", colorYellow, colorReset)
@@ -1181,6 +1186,7 @@ Examples:
 				return showPullPreview(ctx, syncer)
 			}
 
+			var progressShown atomic.Bool
 			if !quiet {
 				syncer.SetProgressFunc(func(event sync.ProgressEvent) {
 					if event.Error != nil {
@@ -1190,9 +1196,7 @@ Examples:
 
 					switch event.Action {
 					case "scan":
-						if event.Complete {
-							fmt.Printf("\r%s✓%s Already up to date\n", colorGreen, colorReset)
-						} else {
+						if !event.Complete {
 							fmt.Printf("%s⋯%s %s\n", colorDim, colorReset, event.Path)
 						}
 					case "download":
@@ -1202,6 +1206,7 @@ Examples:
 							// Clear line and show progress
 							progress := fmt.Sprintf("[%d/%d]", event.Current, event.Total)
 							shortPath := util.TruncatePath(event.Path, 50)
+							progressShown.Store(true)
 							fmt.Printf("\r%s↓%s %s%s%s %s (%s)%s",
 								colorGreen, colorReset,
 								colorDim, progress, colorReset,
@@ -1228,13 +1233,15 @@ Examples:
 			}
 
 			if !quiet {
-				fmt.Println() // Clear the progress line
+				if progressShown.Load() {
+					fmt.Println() // End the progress line
+				}
 
-				if len(result.Downloaded) == 0 && len(result.Conflicts) == 0 && len(result.Errors) == 0 {
-					// Already printed "Already up to date"
-				} else {
-					// Summary
-					var parts []string
+				{
+					parts := []string{}
+					if len(result.Downloaded) == 0 && len(result.Conflicts) == 0 && len(result.Errors) == 0 {
+						parts = append(parts, "up to date")
+					}
 					if len(result.Downloaded) > 0 {
 						parts = append(parts, fmt.Sprintf("%s%d downloaded%s", colorGreen, len(result.Downloaded), colorReset))
 					}
@@ -1244,9 +1251,11 @@ Examples:
 					if len(result.Errors) > 0 {
 						parts = append(parts, fmt.Sprintf("%s%d failed%s", colorYellow, len(result.Errors), colorReset))
 					}
-					if len(parts) > 0 {
-						fmt.Printf("%s✓%s Pull complete: %s\n", colorGreen, colorReset, strings.Join(parts, ", "))
+					mark := colorGreen + "✓"
+					if len(result.Errors) > 0 {
+						mark = colorYellow + "⚠"
 					}
+					fmt.Printf("%s%s Pull complete: %s\n", mark, colorReset, strings.Join(parts, ", "))
 
 					if len(result.Conflicts) > 0 {
 						fmt.Printf("\n%sConflicts (both local and remote changed):%s\n", colorYellow, colorReset)
